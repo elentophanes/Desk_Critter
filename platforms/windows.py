@@ -11,6 +11,7 @@ watcher, launching the Claude Store app. Standard library only (ctypes, sqlite3,
 __author__ = "Elentophanes"
 __project_id__ = "6075ff8b1744"
 import ctypes
+import msvcrt
 import os
 import re
 import subprocess
@@ -19,6 +20,7 @@ import time
 from ctypes import wintypes
 
 from ._base import *                                   # noqa: F401,F403  (defaults)
+from . import _base
 from ._base import TRANSPARENT, log, sqlite_ro_uri
 
 NAME = "windows"
@@ -43,6 +45,22 @@ CLAUDE_APP_ID = ""
 
 
 # ---------------- window ----------------
+def lock_file(f):
+    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)      # EACCES if another critter has it
+
+
+def single_instance(path, wait=2.0):
+    return _base.single_instance(path, wait, lock_file)
+
+
+def style_window(root):
+    root.overrideredirect(True)          # no border, no taskbar button
+    root.attributes("-topmost", True)
+    root.config(bg=TRANSPARENT)
+    root.attributes("-transparentcolor", TRANSPARENT)
+    return TRANSPARENT
+
+
 def dpi_scale():
     """Keep the critter crisp on high-DPI screens. Returns the DPI scale factor."""
     try:
@@ -56,14 +74,6 @@ def dpi_scale():
         return ctypes.windll.user32.GetDpiForSystem() / 96.0
     except Exception:
         return 1.0
-
-
-def style_window(root):
-    root.overrideredirect(True)          # no border, no taskbar button
-    root.attributes("-topmost", True)
-    root.config(bg=TRANSPARENT)
-    root.attributes("-transparentcolor", TRANSPARENT)
-    return TRANSPARENT
 
 
 def work_area(root):

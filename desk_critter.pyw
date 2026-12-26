@@ -6,7 +6,8 @@
 """
 Desk Critter - a little critter on your desktop that waves when something has finished
 and bounces when something needs you: Claude, a long render, a compile, any command.
-Version 3.2  (security hardening: private events folder, log rotation, safer launching and commands)
+Version 3.3  (OpenSCAD: tools/critter_scad.py renders models, tools/critter_watch.py waves when an export lands)
+             3.2: security hardening: private events folder, log rotation, safer launching and commands
              3.1: right-click: About Desk Critter, Check for updates, Mute sounds; tests in a Test submenu
              3.0: renamed and published as Desk_Critter; general-purpose events
              2.9: tools/critter_run.py: run any command; working dots while it runs, then green eyes or an alert
@@ -41,6 +42,8 @@ Signals
   - Events file (~/.desk-critter/events.log), written by:
       critter_hook.py              Claude Code hooks (working, finished, needs you)
       tools/critter_run.py         any command (working while it runs, then finished or failed)
+      tools/critter_scad.py        OpenSCAD renders (working, then finished or failed)
+      tools/critter_watch.py       an exported file (STL, 3MF, G-code ...) landed in a watched folder
       tools/critter_event.py       by hand or from a script
       tools/critter_mcp.py         Claude Desktop chats (tools "wave" and "alert")
   - New system notifications from the Claude app: "needs help" -> alert, anything else -> done
@@ -75,7 +78,7 @@ import tkinter as tk
 import urllib.request
 import webbrowser
 
-VERSION = "3.2"
+VERSION = "3.3"
 PROJECT_URL = "https://github.com/elentophanes/Desk_Critter"
 UPDATES_URL = "https://api.github.com/repos/elentophanes/Desk_Critter/tags?per_page=100"   # only used on request
 
@@ -122,6 +125,7 @@ FLASH_IGNORE_AFTER_DONE = 15   # seconds: a taskbar flash this soon after a "don
 # Events file (critter_hook.py defines the path, the tools import it; keep this the same)
 WATCH_EVENTS = True        # react to events: Claude Code hooks, critter_run, critter_event, critter_mcp
 EVENTS_PATH = os.path.join(os.path.expanduser("~"), ".desk-critter", "events.log")
+LOCK_PATH = os.path.join(os.path.dirname(EVENTS_PATH), "critter.lock")   # held while a critter runs: only one at a time
 EVENT_POLL_SECONDS = 0.4   # how often to look for new events
 FRONT_HOLD_SECONDS = 10    # if Claude is already in front when an alert/done starts, show it this long
 EVENT_KINDS = ("help", "done", "busy", "tick", "end")
@@ -728,6 +732,12 @@ def main():
     if args.list:
         for key, mod in critters.discover(print).items():
             print(f"{key:10} {mod.NAME}")
+        return
+    plat.init(log)
+    lock = plat.single_instance(LOCK_PATH)        # keep it until the program ends
+    if lock is None:
+        log("a critter is already running: not starting a second one")
+        print("Desk Critter is already running. Right-click it to change the critter or to quit.")
         return
     DeskCritter(args.critter).run()
 
