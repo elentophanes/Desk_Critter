@@ -200,7 +200,126 @@ check("a script finishing doesn't hide a flash from Claude", s.flash(1) == "aler
 s, _ = play((0, "help", CODE))
 check("a flash during Claude's alert adds nothing", s.flash(100) is None and len(s.unseen()) == 1)
 
+# ---------- the printer ----------
+PRINTER = cs.PRINTER
+check("the printer is its own source, with its own dot", source_of("printer") == PRINTER and play((0, "busy", "printer"))[0].working() == [PRINTER])
+s, said = play((0, "done", CHAT, "Claude's words"), (3, "done", "printer", "Finished"))
+check("Claude waving just before the printer finishes: two signals", len(s.unseen()) == 2, texts(s))
+s, _ = play((0, "help", "printer", "Paused"), (60, "busy", "printer"))
+check("resuming the print clears its alert", not s.alert and s.working() == [PRINTER])
+s, _ = play((0, "done", "printer", "Finished"), (60, "busy", "printer"), (90, "help", "printer", "Paused"))
+check("a finished print isn't forgotten when the next one pauses", texts(s) == ["Paused", "Finished"], texts(s))
+s, _ = play((0, "help", "printer"))
+s.seen(CLAUDE)
+check("opening Claude doesn't clear the printer's alert", s.alert)
+
+# ---------- what the printer makes ----------
+def grow(*steps, s=None):
+    """How far the thing has grown after each (percent, layer), of 3 layers."""
+    s = s or play((0, "busy", "printer"))[0]
+    out = []
+    for percent, layer in steps:
+        s.handle("tick", "printer", f"{percent}% layer {layer} of 3, printing", 1)
+        out.append(round(s.job.grown, 2))
+    return s, out
+
+
+s, real = grow((0, 0), (35, 0), (36, 1), (50, 1), (65, 1), (66, 2), (75, 2), (79, 3), (90, 3), (98, 3), (100, 3))     # percentages of a real P1S print
+check("nothing exists while it heats and levels, however far the percentage is", real[:3] == [0, 0, 0], real)
+check("then it grows within the layers too, never back", real == sorted(real) and real[3] > .1 and real[5] == .33 and real[7] == .67, real)
+check("but it isn't finished before the printer says so", real[-1] == .99 and s.job.doing == "printing", real)
+s.handle("help", "printer", "Paused", 2)
+check("a pause keeps what is there, and stops the head", s.job.grown == .99 and s.job.doing == "")
+s.handle("busy", "printer", cs.RESUMED, 3)
+check("resuming keeps it too", s.job.grown == .99)
+s.handle("done", "printer", "Finished", 4)
+check("finished: it stays on the bed", s.job.grown == 1)
+s.seen(cs.CLAUDE)
+check("also when you have seen something else", s.job is not None)
+s.seen()
+check("until you have seen it: then the window is empty", s.job is None)
+s.handle("busy", "printer", "printing", 5)
+s.handle("done", "printer", "Finished", 6)
+s.handle("busy", "printer", "printing", 7)
+check("or until the next print", s.job.grown == 0)
+s.seen()
+check("and seeing the last one doesn't touch the new one", s.job is not None)
+s.handle("end", "printer", "", 6)
+check("cancelled: gone", s.job is None)
+s, _ = play((0, "busy", "printer"))
+hot = []
+for text in ("5%, heating", "9%, bed hot", "50% layer 1 of 5, printing, bed hot", "60% layer 2 of 5, printing"):
+    s.handle("tick", "printer", text, 1)
+    hot.append(s.hot_at is not None)
+check("the bed is hot when the printer says so", hot == [False, True, True, False], hot)
+s.handle("tick", "printer", "90% layer 5 of 5, printing, bed hot", 2)
+s.handle("done", "printer", "Finished", 3)
+s.seen()
+check("still hot after the print, also when you have seen it", s.job is None and s.hot_at is not None)
+s.handle("tick", "printer", cs.BED_HOT, 500)
+s.expire(900)
+check("for as long as the printer says so; that isn't work", s.hot_at is not None and s.working() == [] and s.job is None)
+s.handle("tick", "printer", cs.COOLED, 950)
+check("until it has cooled down", s.hot_at is None and s.working() == [])
+for seen in (False, True):
+    s = Signals()
+    s.handle("busy", "printer", "printing", 0)
+    s.handle("done", "printer", "Finished", 3)
+    if seen:
+        s.seen()
+    check(f"ready to remove, 'Finished' {'seen' if seen else 'not seen yet'}: green eyes and the sound again",
+          s.handle("done", "printer", "Ready to remove", 900) == "done" and s.done and s.working() == [] and (s.job is None) == seen)
+    check("    both are in the history", [x.text for x in s.history] == ["Finished", "Ready to remove"], s.history)
+s = Signals()
+s.handle("tick", "printer", cs.BED_HOT + ", 47.2 °C", 0)
+check("hot, with the temperature: the same, and no work", s.hot_at is not None and s.job is None and s.working() == [])
+s.handle("tick", "printer", cs.COOLED + ", 39.9 °C", 1)
+check("cooled down, with the temperature: the same", s.hot_at is None and s.job is None and s.working() == [])
+s.handle("tick", "printer", "35% layer 2 of 5, printing, bed hot, 55.0 °C", 2)
+check("progress with the temperature: the same", s.hot_at == 2 and (s.job.percent, s.job.layer, s.job.layers, s.job.doing) == (35, 2, 5, "printing"))
+s = Signals()
+s.handle("help", CODE, "Claude needs you", 0)
+check("but quiet while something else is showing", s.handle("done", "printer", "Ready to remove", 900) is None and s.alert)
+s = Signals()
+s.handle("tick", "printer", cs.BED_HOT, 0)
+check("hot without a print", s.hot_at is not None and s.job is None and s.working() == [])
+s.expire(cs.WORKING_TIMEOUT + 1)
+check("nothing heard for a long time: we don't know, so not hot", s.hot_at is None)
+s.handle("tick", CODE, cs.BED_HOT, 1000)
+check("only the printer can say so", s.hot_at is None)
+for text, stays in (("Paused at layer 1 of 5", True), ("Failed at layer 1 of 5", False)):
+    s, _ = play((0, "busy", "printer"))
+    s.handle("tick", "printer", "50% layer 1 of 5, printing", 1)
+    s.handle("help", "printer", text, 2)
+    before = s.job is not None
+    s.seen()
+    s.expire(cs.WORKING_TIMEOUT + 3)
+    check(f"{text[:6].lower()}, and you have seen it: {'it stays, however long' if stays else 'gone'}", before and (s.job is not None) == stays)
+s, _ = play((0, "busy", "printer"))
+s.expire(cs.WORKING_TIMEOUT + 1)
+check("nothing heard from the printer for a long time: gone", s.job is None)
+s = Signals()
+s.handle("tick", "printer", "50% layer 2 of 3, printing", 0)
+check("the critter starts during a print: halfway through that layer, as a guess", round(s.job.grown, 2) == .5, s.job.grown)
+s.handle("tick", "printer", "75% layer 3 of 3, printing", 1)
+check("the next layer is counted from its beginning", round(s.job.grown, 2) == .67, s.job.grown)
+seen_all, _ = grow((0, 0), (9, 0), *((n, 1) for n in range(10, 23)))
+joined, later = grow(*((n, 1) for n in range(22, 28)))
+check("a real print, joined at 22%: about as high as when we had seen it all", abs(seen_all.job.grown - later[0]) < .05, (seen_all.job.grown, later))
+check("and it goes on growing", later == sorted(later) and later[-1] > later[0] and later[-1] < .33, later)      # (the first of 3 layers)
+s.handle("tick", "printer", "80%", 1)
+check("no layers known: the percentage", s.job.grown == .8)
+s.handle("tick", "printer", "still working", 2)
+s.handle("tick", "printer", "101%", 3)
+s.handle("tick", CODE, "20%", 4)
+check("no number, an impossible one, or another source's: ignored", s.job.grown == .8)
+
 # ---------- what did I miss ----------
+s, _ = play((0, "done", "printer", "Finished"), *[(60 * i, "done", CODE, f"n{i}") for i in range(1, 40)])
+check("many messages from Claude don't push out the printer's", len(s.history) == cs.HISTORY and s.history[0].text == "Finished"
+      and s.history[-1].text == "n39", texts(s))
+s, _ = play(*[(60 * i, "done", "printer", f"p{i}") for i in range(6)], *[(60 * i, "done", CODE, f"n{i}") for i in range(10, 40)])
+check("it keeps the last few of each", [x.text for x in s.history if x.source == PRINTER] == ["p3", "p4", "p5"], [x.text for x in s.history])
 s, _ = play((0, "busy", CODE), (1, "tick", CODE), (2, "done", CODE, "a\tb\n c"), (3, "end", CODE))
 check("the history holds only 'finished' and 'needs you', as one line", [x.text for x in s.history] == ["a b c"])
 s, _ = play(*[(10 * i, "done", "manual", f"n{i}") for i in range(25)])

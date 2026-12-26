@@ -21,10 +21,11 @@ from ctypes import wintypes
 
 from ._base import *                                   # noqa: F401,F403  (defaults)
 from . import _base
-from ._base import TRANSPARENT, log, sqlite_ro_uri
+from ._base import TRANSPARENT, SecretStoreError, check_secret, log, secret_target, sqlite_ro_uri
 
 NAME = "windows"
 PANEL_FONT = ("Segoe UI", 9)
+SECRET_STORE = "Windows Credential Manager"
 
 # ---------------- Settings you may want to tweak ----------------
 ALERT_PROCESS_MATCH = "claude"         # a window's program name must contain this to count as Claude
@@ -186,6 +187,71 @@ def process_name(hwnd):
 
 def claude_in_front():
     return ALERT_PROCESS_MATCH in process_name(user32.GetForegroundWindow())
+
+
+# ---------------- password store (Windows Credential Manager) ----------------
+class CREDENTIALW(ctypes.Structure):
+    _fields_ = [("Flags", wintypes.DWORD), ("Type", wintypes.DWORD),
+                ("TargetName", wintypes.LPWSTR), ("Comment", wintypes.LPWSTR),
+                ("LastWritten", wintypes.FILETIME), ("CredentialBlobSize", wintypes.DWORD),
+                ("CredentialBlob", ctypes.POINTER(ctypes.c_ubyte)), ("Persist", wintypes.DWORD),
+                ("AttributeCount", wintypes.DWORD), ("Attributes", ctypes.c_void_p),
+                ("TargetAlias", wintypes.LPWSTR), ("UserName", wintypes.LPWSTR)]
+
+
+CRED_TYPE_GENERIC = 1
+CRED_PERSIST_LOCAL_MACHINE = 2         # this computer only: does not roam to your other computers
+ERROR_NOT_FOUND = 1168
+
+advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+advapi32.CredWriteW.argtypes = [ctypes.POINTER(CREDENTIALW), wintypes.DWORD]
+advapi32.CredWriteW.restype = wintypes.BOOL
+advapi32.CredReadW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                               ctypes.POINTER(ctypes.POINTER(CREDENTIALW))]
+advapi32.CredReadW.restype = wintypes.BOOL
+advapi32.CredDeleteW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD]
+advapi32.CredDeleteW.restype = wintypes.BOOL
+advapi32.CredFree.argtypes = [ctypes.c_void_p]
+advapi32.CredFree.restype = None
+
+
+def _store_error(what):
+    code = ctypes.get_last_error()
+    return SecretStoreError(f"{SECRET_STORE} could not {what}: {ctypes.FormatError(code).strip()} (error {code})")
+
+
+def secret_save(name, text):
+    check_secret(text)
+    data = text.encode("utf-16-le")
+    blob = (ctypes.c_ubyte * len(data)).from_buffer_copy(data)
+    cred = CREDENTIALW(Type=CRED_TYPE_GENERIC, TargetName=secret_target(name), Comment="Saved by Desk Critter (tools/critter_setup.py)",
+                       UserName="Desk Critter",
+                       CredentialBlobSize=len(data), Persist=CRED_PERSIST_LOCAL_MACHINE,
+                       CredentialBlob=ctypes.cast(blob, ctypes.POINTER(ctypes.c_ubyte)))
+    if not advapi32.CredWriteW(ctypes.byref(cred), 0):
+        raise _store_error("save the secret")
+
+
+def secret_read(name):
+    found = ctypes.POINTER(CREDENTIALW)()
+    if not advapi32.CredReadW(secret_target(name), CRED_TYPE_GENERIC, 0, ctypes.byref(found)):
+        if ctypes.get_last_error() == ERROR_NOT_FOUND:
+            return None
+        raise _store_error("read the secret")
+    try:
+        return ctypes.string_at(found.contents.CredentialBlob, found.contents.CredentialBlobSize).decode("utf-16-le")
+    except UnicodeDecodeError:
+        raise SecretStoreError(f"the entry in {SECRET_STORE} is damaged") from None
+    finally:
+        advapi32.CredFree(found)
+
+
+def secret_delete(name):
+    if advapi32.CredDeleteW(secret_target(name), CRED_TYPE_GENERIC, 0):
+        return True
+    if ctypes.get_last_error() == ERROR_NOT_FOUND:
+        return False
+    raise _store_error("delete the secret")
 
 
 # ---------------- notification watcher ----------------

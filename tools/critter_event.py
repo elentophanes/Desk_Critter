@@ -24,10 +24,9 @@ __author__ = "Elentophanes"
 __project_id__ = "6075ff8b1744"
 import os
 import sys
-import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from critter_hook import EVENTS_PATH, MAX_BYTES, ensure_events_dir     # same file, limit and folder rights
+from critter_hook import write_event     # same file, limit and folder rights
 
 KINDS = ("done", "help")                                  # what the command line accepts
 ALL_KINDS = ("done", "help", "busy", "tick", "end")       # what send() accepts (critter_run.py uses all)
@@ -41,15 +40,7 @@ def send(kind, text="", session=SESSION):
     if kind not in ALL_KINDS:
         raise ValueError(f"kind must be one of {ALL_KINDS}")
     text = " ".join(str(text).split())[:300] or DEFAULT_TEXT[kind]     # one line, no tabs
-    ensure_events_dir()
-    mode = "a"
-    try:
-        if os.path.getsize(EVENTS_PATH) > MAX_BYTES:
-            mode = "w"                   # start afresh, like the hook (the critter notices)
-    except OSError:
-        pass
-    with open(EVENTS_PATH, mode, encoding="utf-8") as f:
-        f.write(f"{time.time():.3f}\t{kind}\t{session}\t{text}\n")
+    write_event(kind, session, text)
     return text
 
 

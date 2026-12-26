@@ -6,7 +6,8 @@
 """
 Desk Critter - a little critter on your desktop that waves when something has finished
 and bounces when something needs you: Claude, a long render, a compile, any command.
-Version 3.4  (who wants you: signals kept per source, a dot per source, hover bubble, "What did I miss?")
+Version 3.5  (3D printer: watches a Bambu Lab printer, a printer critter, Sources menu)
+             3.4: who wants you: signals kept per source, a dot per source, hover bubble, "What did I miss?"
              3.3: OpenSCAD: tools/critter_scad.py renders models, tools/critter_watch.py waves when an export lands
              3.2: security hardening: private events folder, log rotation, safer launching and commands
              3.1: right-click: About Desk Critter, Check for updates, Mute sounds; tests in a Test submenu
@@ -30,7 +31,7 @@ What it does
   - Drag with the left mouse button to move it; the position is remembered
     until you choose "Back to corner"
   - Hover: a small bubble shows who has finished or needs you, and why
-  - Right-click: menu (Open Claude / What did I miss? / Critter > ... / Test > Alert, Done, Working /
+  - Right-click: menu (Open Claude / What did I miss? / Critter > ... / Sources > Claude, 3D printer, Exports / Test > Alert, Done, Working, Printing /
     Mute sounds / Clear alert / Back to corner / About Desk Critter / Check for updates / Quit)
 
 Critters
@@ -46,6 +47,7 @@ Signals
       tools/critter_run.py         any command (working while it runs, then finished or failed)
       tools/critter_scad.py        OpenSCAD renders (working, then finished or failed)
       tools/critter_watch.py       an exported file (STL, 3MF, G-code ...) landed in a watched folder
+      tools/critter_printer.py     a Bambu Lab printer (printing, finished, paused or failed)
       tools/critter_event.py       by hand or from a script
       tools/critter_mcp.py         Claude Desktop chats (tools "wave" and "alert")
   - New system notifications from the Claude app: "needs help" -> alert, anything else -> done
@@ -53,9 +55,9 @@ Signals
   Alert: red eyes and alert colours, a sound, and it bounces and waves fast. After about 30 seconds it
   calms down: the bouncing stops, the red eyes and colours stay.
   Done: green eyes, a happy wave and a quiet sound.
-  Working: a bouncing dot per source, each in its own place (Claude left, scripts middle, printer right,
-  for later); the others are small and grey. No dots when nothing is working.
-  Each source (Claude, scripts) has its own signals, see critter_signals.py. If something finishes
+  Working: a bouncing dot per source, each in its own place (Claude left, scripts middle, printer right);
+  the others are small and grey. No dots when nothing is working.
+  Each source (Claude, scripts, printer) has its own signals, see critter_signals.py. If something finishes
   during an alert, the green eyes wait and show after it.
   Hovering over the critter or clicking it shows them in a bubble and clears them. Switching to Claude clears
   Claude's signals only. If Claude was already in front when a signal of its own came in, the
@@ -86,7 +88,7 @@ import tkinter as tk
 import urllib.request
 import webbrowser
 
-VERSION = "3.4"
+VERSION = "3.5"
 PROJECT_URL = "https://github.com/elentophanes/Desk_Critter"
 UPDATES_URL = "https://api.github.com/repos/elentophanes/Desk_Critter/tags?per_page=100"   # only used on request
 
@@ -96,6 +98,7 @@ if HERE not in sys.path:
 
 import critter_signals                                  # noqa: E402  (needs HERE on sys.path)
 import critter_panel                                    # noqa: E402
+import critter_sources                                  # noqa: E402
 import critters                                         # noqa: E402
 from critters._painter import Painter, DW, DH, working_dots   # noqa: E402
 from platforms import current as plat                 # noqa: E402  (Windows / macOS specifics)
@@ -138,6 +141,7 @@ LOCK_PATH = os.path.join(os.path.dirname(EVENTS_PATH), "critter.lock")   # held 
 EVENT_POLL_SECONDS = 0.4   # how often to look for new events
 FRONT_HOLD_SECONDS = 10    # if Claude is already in front when it signals something, show it this long
 BUBBLE_SECONDS = 4         # the hover bubble stays at least this long, and as long as the mouse is there
+SOURCE_NAMES = {"claude": "Claude", "printer": "3D printer", "exports": "Exports"}     # menu: Sources
 BUBBLE_ROWS = 5            # more than this: the rest is in "What did I miss?"
 EVENT_KINDS = ("help", "done", "busy", "tick", "end")
 
@@ -150,7 +154,9 @@ SETTINGS_PATH = os.path.join(HERE, "desk_critter_settings.json")
 
 
 def load_settings():
-    """Settings dict: {"critter": name, "position": [x, y] or None}."""
+    """Settings dict: {"critter": name, "position": [x, y] or None, "mute": bool,
+    "sources": {name: bool}, "exports_folder": path,
+    "printer_bed_moves": bool}."""
     try:
         with open(SETTINGS_PATH, encoding="utf-8") as f:
             data = json.load(f)
@@ -270,7 +276,7 @@ def about_text(critter_name, tk_version):
         "Licensed under the PolyForm Noncommercial License 1.0.0 (see LICENSE).",
         "Commercial use requires a separate license (see COMMERCIAL.md).",
         "",
-        "Works with the Claude apps; not affiliated with Anthropic.",
+        "Independent project: not affiliated with Anthropic, Bambu Lab or any other maker of the products it works with.",
     ])
 
 
@@ -395,6 +401,19 @@ class DeskCritter:
         self.panel = critter_panel.Panel(self.root, plat)
         self.bubble_until = None                   # when the hover bubble closes (None: not a hover bubble)
 
+        # Sources: what we listen to, and the watchers we run ourselves (remembered)
+        saved = self.settings.get("sources")
+        saved = saved if isinstance(saved, dict) else {}
+        self.source_vars = {key: tk.BooleanVar(value=bool(saved.get(key, key == "claude"))) for key in SOURCE_NAMES}
+        self.watchers = {key: critter_sources.Watcher(lambda key=key: self.watcher_arguments(key), log) for key in ("printer", "exports")}
+        self.asked = {}                            # source -> when you switched it on
+        self.next_source_check = 0.0
+        if not self.source_vars["claude"].get():
+            self.signals.follow(critter_signals.CLAUDE, False)
+        for key, watcher in self.watchers.items():
+            if self.source_vars[key].get():
+                watcher.start(self.start)
+
         # Menu, with a "Critter" submenu listing every critter
         self.critter_var = tk.StringVar(value=name)
         self.menu = tk.Menu(self.root, tearoff=0)
@@ -404,11 +423,22 @@ class DeskCritter:
         for key, mod in self.critters.items():
             critter_menu.add_radiobutton(value=key, label=mod.NAME, command=lambda k=key: self.switch_critter(k),
                                        variable=self.critter_var)
+        self.bed_var = tk.BooleanVar(value=bool(self.settings.get("printer_bed_moves", True)))
+        critter_menu.add_separator()
+        for label, value in (("3D printer: bed moves down", True), ("3D printer: head moves up", False)):
+            critter_menu.add_radiobutton(value=value, label=label, command=self.remember_bed, variable=self.bed_var)
         self.menu.add_cascade(label="Critter", menu=critter_menu)
+        sources_menu = tk.Menu(self.menu, tearoff=0)
+        for key, label in SOURCE_NAMES.items():
+            sources_menu.add_checkbutton(label=label, variable=self.source_vars[key], command=lambda k=key: self.toggle_source(k))
+        sources_menu.add_separator()
+        sources_menu.add_command(command=self.choose_exports_folder, label="Exports folder…")
+        self.menu.add_cascade(menu=sources_menu, label="Sources")
         test_menu = tk.Menu(self.menu, tearoff=0)
         test_menu.add_command(command=lambda: self.test_signal("help", "Test alert"), label="Alert")
         test_menu.add_command(command=lambda: self.test_signal("done", "Test done"), label="Done (green eyes)")
         test_menu.add_command(command=self.test_working, label="Working (dots, 8 s)")
+        test_menu.add_command(label="Printing (15 s)", command=self.test_printing)
         self.menu.add_cascade(menu=test_menu, label="Test")
         self.mute_var = tk.BooleanVar(value=bool(self.settings.get("mute")))
         self.menu.add_checkbutton(variable=self.mute_var, label="Mute sounds", command=self.toggle_mute)
@@ -451,6 +481,11 @@ class DeskCritter:
             self.settings["critter"] = key
             save_settings(self.settings)
         log(f"critter: {key}")
+
+    def remember_bed(self):
+        """Menu: how the 3D printer critter prints, like your own printer."""
+        self.settings["printer_bed_moves"] = bool(self.bed_var.get())
+        save_settings(self.settings)
 
     # ---------- window behaviour ----------
     def place_in_corner(self):
@@ -505,6 +540,16 @@ class DeskCritter:
 
         threading.Thread(target=work, daemon=True).start()
 
+    def show_about(self):
+        """Menu: a small window with the version and where this copy runs from."""
+        from tkinter import messagebox                  # only needed here
+        try:
+            tk_version = self.root.tk.call("info", "patchlevel")
+        except Exception:
+            tk_version = "?"
+        log(f"about: version {VERSION}")
+        messagebox.showinfo("About Desk Critter", about_text(self.critter.NAME, tk_version), parent=self.root)
+
     def show_update_result(self):
         """tk thread: show what the update check found."""
         from tkinter import messagebox                  # only needed here
@@ -523,28 +568,23 @@ class DeskCritter:
         else:
             messagebox.showinfo("Check for updates", text, parent=self.root)
 
+    def set_hover(self, on):
+        self.hover = on
+
     def keep_on_top(self):
         # Clicking the taskbar can push us behind it; re-assert every 2 s.
         self.root.attributes("-topmost", True)
         self.root.lift()
         self.root.after(2000, self.keep_on_top)
 
-    def show_about(self):
-        """Menu: a small window with the version and where this copy runs from."""
-        from tkinter import messagebox                  # only needed here
-        try:
-            tk_version = self.root.tk.call("info", "patchlevel")
-        except Exception:
-            tk_version = "?"
-        log(f"about: version {VERSION}")
-        messagebox.showinfo("About Desk Critter", about_text(self.critter.NAME, tk_version), parent=self.root)
-
     def on_enter(self, _e):
         self.set_hover(True)
         self.look()
 
-    def set_hover(self, on):
-        self.hover = on
+    def drag_start(self, e):
+        self.look()                              # something may have come in while the mouse was here
+        self.drag_from = (e.x_root - self.root.winfo_x(), e.y_root - self.root.winfo_y())
+        self.dragged = False
 
     def drag_move(self, e):
         if self.drag_from:
@@ -553,10 +593,11 @@ class DeskCritter:
             self.root.geometry(f"+{e.x_root - dx}+{e.y_root - dy}")
             self.dragged = True
 
-    def drag_start(self, e):
-        self.look()                              # something may have come in while the mouse was here
-        self.drag_from = (e.x_root - self.root.winfo_x(), e.y_root - self.root.winfo_y())
-        self.dragged = False
+    def drag_end(self, _e):
+        if self.drag_from and self.dragged:     # a plain click doesn't count as a move
+            self.settings["position"] = [self.root.winfo_x(), self.root.winfo_y()]
+            save_settings(self.settings)
+        self.drag_from = None
 
     def show_menu(self, e):
         try:
@@ -564,11 +605,84 @@ class DeskCritter:
         finally:
             self.menu.grab_release()
 
-    def drag_end(self, _e):
-        if self.drag_from and self.dragged:     # a plain click doesn't count as a move
-            self.settings["position"] = [self.root.winfo_x(), self.root.winfo_y()]
-            save_settings(self.settings)
-        self.drag_from = None
+    # ---------- sources ----------
+    def watcher_arguments(self, key):
+        if key == "printer":
+            return ["tools/critter_printer.py", "--child"]
+        return ["tools/critter_watch.py", self.settings.get("exports_folder") or "", "-r", "--child"]
+
+    def toggle_source(self, key):
+        """Menu: Sources. Claude is only listened to or not; the others are programs of ours that run or not."""
+        on = bool(self.source_vars[key].get())
+        now = time.monotonic()
+        if key == "claude":
+            self.signals.follow(critter_signals.CLAUDE, on)
+        elif not on:
+            self.watchers[key].stop(now)
+            if key == "printer":
+                self.signals.job = self.signals.hot_at = None      # nobody is watching it any more
+        elif key == "exports" and not self.settings.get("exports_folder"):
+            self.source_vars[key].set(False)
+            self.choose_exports_folder()          # switches it on
+            return
+        else:
+            self.asked[key] = now
+            self.watchers[key].start(now)
+        self.remember_source(key, on)
+
+    def remember_source(self, key, on):
+        self.source_vars[key].set(on)
+        self.settings["sources"] = {k: bool(v.get()) for k, v in self.source_vars.items()}
+        save_settings(self.settings)
+        log(f"source {key}: {'on' if on else 'off'}")
+
+    def choose_exports_folder(self):
+        """Menu: Exports folder. Choosing one also switches the watcher on."""
+        from tkinter import filedialog                  # only needed here
+        folder = filedialog.askdirectory(mustexist=True, parent=self.root, title="Wave when an export lands in this folder",
+                                         initialdir=self.settings.get("exports_folder") or os.path.expanduser("~"))
+        if not folder:
+            return
+        self.settings["exports_folder"] = os.path.normpath(folder)
+        now = time.monotonic()
+        self.asked["exports"] = now
+        self.watchers["exports"].stop(now)
+        self.watchers["exports"].start(now)
+        self.remember_source("exports", True)
+
+    def check_sources(self, now):
+        """About once a second: is every watcher still running? If one has given up, switch it off and say why."""
+        if now < self.next_source_check:
+            return
+        self.next_source_check = now + 1
+        for key, watcher in self.watchers.items():
+            problem = watcher.poll(now)
+            if not problem:
+                continue
+            self.remember_source(key, False)
+            name = SOURCE_NAMES[key]
+            if problem == "failed":
+                short, text = f"{name}: the watcher keeps stopping, so it is off", "It stopped unexpectedly several times."
+            elif key == "printer":
+                script = os.path.join(HERE, "tools", "critter_setup.py")
+                command = f"py '{script}' printer" if os.name == "nt" else f"python3 '{script}' printer"
+                short = f"{name}: has to be set up (again)"
+                text = ("The critter needs the address, serial number and access code of your printer. If you set it up before, "
+                        f"one of them may have changed.\n\nRun this in {'PowerShell' if os.name == 'nt' else 'Terminal'}:\n\n{command}\n\n"
+                        "Then choose Sources > 3D printer again.")
+            else:
+                short = f"{name}: the folder can't be found"
+                text = f"{self.settings.get('exports_folder')}\n\nChoose it again with Sources > Exports folder."
+            if now - self.asked.get(key, float("-inf")) < 30:     # you just asked for it: you are looking
+                from tkinter import messagebox          # only needed here
+                messagebox.showinfo(name, text, parent=self.root)
+            else:
+                session = critter_signals.PRINTER_SESSION if key == "printer" else "watch-menu"
+                self.event_queue.put(("help", session, short))
+
+    def stop_sources(self):
+        for watcher in self.watchers.values():
+            watcher.stop(time.monotonic())
 
     # ---------- signals ----------
     @property
@@ -648,12 +762,6 @@ class DeskCritter:
         self.event_queue.put(("busy", "run-test", ""))
         self.root.after(8000, lambda: self.event_queue.put(("end", "run-test", "")))
 
-    def announce_alert(self, now):
-        self.alert_since = now
-        if ALERT_SOUND and not self.muted():
-            play_chime(self.critter)
-            self.last_chime = now
-
     def announce_done(self):
         """Something finished and nothing needs you: a quiet sound with the green eyes."""
         if self.muted():
@@ -661,8 +769,16 @@ class DeskCritter:
         if not (CRITTER_DONE_SOUNDS and play_critter_sound(self.critter, "SOUND_DONE")) and DONE_SOUND:
             play_chime(self.critter)
 
-    def claude_in_front(self):
-        return plat.claude_in_front()
+    def test_printing(self):
+        """Menu: pretend a 3D printer makes something small. Not while a real one is printing or waiting for you."""
+        session = critter_signals.PRINTER_SESSION
+        if session in self.signals.tasks:
+            return
+        self.event_queue.put(("busy", session, ""))
+        steps = [(300, "tick", "0% layer 0 of 10, heating")]
+        steps += [(3000 + i * 600, "tick", f"{5 * i}% layer {i // 2 + 1} of 10, printing, bed hot") for i in range(20)]
+        for ms, kind, text in steps + [(15000, "done", "Test print finished"), (20000, "tick", critter_signals.COOLED)]:
+            self.root.after(ms, lambda event=(kind, session, text): self.event_queue.put(event))
 
     def clear_when_claude_in_front(self, now):
         """Switching to Claude clears Claude's own signals; the scripts' ones stay."""
@@ -675,6 +791,15 @@ class DeskCritter:
             self.next_fg_check = now + 0.5
             if self.claude_in_front():
                 self.signals.seen(critter_signals.CLAUDE)
+
+    def announce_alert(self, now):
+        self.alert_since = now
+        if ALERT_SOUND and not self.muted():
+            play_chime(self.critter)
+            self.last_chime = now
+
+    def claude_in_front(self):
+        return plat.claude_in_front()
 
     # ---------- launching Claude ----------
     def open_claude(self, _event=None):
@@ -691,6 +816,7 @@ class DeskCritter:
         self.read_signals(now)
         self.clear_when_claude_in_front(now)
         self.close_bubble(now)
+        self.check_sources(now)
         if self.update_pending.is_set():
             self.update_pending.clear()
             self.show_update_result()
@@ -722,8 +848,10 @@ class DeskCritter:
             self.bob = -1 - math.cos(math.pi * 2 * t / 2.6)  # 0 .. -2 design units
         blink = (t % BLINK_EVERY) > (BLINK_EVERY - 0.15)
 
-        frame = critters.Frame(wave=wave_deg, t=t, blink=blink, alert=self.alert,
-                              hover=self.hover, done=self.done, busy=bool(self.working))
+        frame = critters.Frame(t=t, wave=wave_deg, alert=self.alert, blink=blink,
+                              done=self.done, hover=self.hover, busy=bool(self.working),
+                              job=self.signals.job, bed_moves=self.bed_var.get(),
+                              bed_hot=self.signals.hot_at is not None)
         colours = self.critter.COLOURS["alert" if self.alert else "normal"]
         self.canvas.delete("all")
         self.painter.dy = self.bob
@@ -738,7 +866,10 @@ class DeskCritter:
         self.root.after(int(1000 / FPS), self.tick)
 
     def run(self):
-        self.root.mainloop()
+        try:
+            self.root.mainloop()
+        finally:
+            self.stop_sources()
 
 
 def main():

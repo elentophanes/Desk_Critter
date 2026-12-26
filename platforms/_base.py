@@ -28,6 +28,12 @@ The contract (what desk_critter.pyw calls):
     warm_up()                 optional slow preparation, run in a background thread
     open_claude()             start / bring up the Claude app; True if it worked
     tls_context()             the settings for a secure (https) connection; certificates are always checked
+    SECRET_STORE              what the system's password store is called, for messages
+    secret_save(name, text)   keep a secret (printable ASCII) in that store, replacing an older one
+    secret_read(name)         the secret, or None if there is none
+    secret_delete(name)       True if it was there and is now gone, False if there was none
+                              All three raise SecretStoreError if the store can't be used. There is no
+                              fallback to a file, and no message ever contains the secret.
     start_watchers(on_text, on_flash, poll_seconds, watch_notifications, watch_flash)
                               start background threads that call
                                   on_text(text)   for every new Claude notification
@@ -44,6 +50,8 @@ TRANSPARENT = "#ff00fe"   # on Windows this exact colour becomes see-through
 NAME = "generic"
 MENU_EVENTS = ("<Button-3>",)
 PANEL_FONT = ("Helvetica", 9)
+SECRET_STORE = "password store"
+SECRET_PREFIX = "Desk_Critter:"      # so the critter only ever touches its own entries
 
 _log = [lambda text: None]
 
@@ -68,11 +76,6 @@ def sqlite_ro_uri(path):
     return "file:" + pathname2url(path) + "?mode=ro"
 
 
-def lock_file(f):
-    import fcntl                         # macOS, Linux
-    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-
-
 def without_expired(context):
     """The same secure settings as context, but without trusted certificates that have expired.
     They are no use anyway, and OpenSSL (so Python) can pick an expired one even though the website
@@ -90,6 +93,39 @@ def without_expired(context):
     if not keep or len(keep) == len(certs):
         return context
     return ssl.create_default_context(cadata=b"".join(keep))
+
+
+class SecretStoreError(Exception):
+    """The system's password store can't be used. The message never contains the secret."""
+
+
+def check_secret(text):
+    if not text or len(text) > 256 or not all(" " <= c <= "~" for c in text):
+        raise SecretStoreError("a secret must be 1 to 256 plain characters")
+
+
+def secret_target(name):
+    """The entry's name in the store. Only simple names, so a name can't be mistaken for anything else."""
+    if not name or not all(c.isascii() and (c.isalnum() or c in "_:-") for c in name):
+        raise SecretStoreError("not a valid name for a stored secret")
+    return SECRET_PREFIX + name
+
+
+def secret_save(name, text):
+    raise SecretStoreError("no password store is supported on this operating system")
+
+
+def secret_read(name):
+    raise SecretStoreError("no password store is supported on this operating system")
+
+
+def secret_delete(name):
+    raise SecretStoreError("no password store is supported on this operating system")
+
+
+def lock_file(f):
+    import fcntl                         # macOS, Linux
+    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 def single_instance(path, wait=2.0, lock=None):

@@ -4,9 +4,39 @@ All notable changes to Desk Critter. Versions are `major.minor`, and the minor n
 (3.9, 3.10, 3.11). Releases from v3.2 on are signed: see [Verify your copy](README.md#verify-your-copy) and
 [RELEASING.md](RELEASING.md).
 
-## Unreleased
+## v3.5 (2026-12-26)
 
-Nothing yet.
+### Added
+- `tools/critter_setup.py` asks for a Bambu Lab printer's address, serial number and access code, checks them by connecting to
+  the printer, and only then stores them: the code in Windows Credential Manager or the macOS Keychain, never in a file.
+  Also `list`, `remove`, and `test printer` to check the connection at any time. It only reads the printer's status, and
+  only connects to addresses on your own network.
+- `tools/critter_printer.py` watches the printer: a teal working dot while it prints, green eyes when it has finished and again when the bed is below 35 °C, so that the print is ready to remove, and an alert
+  with the reason when it pauses or fails. It also shows the status (state, percentage, layer, time left, current step), unless you
+  add `--quiet`. It can't change anything on the printer. If the connection is lost, it reconnects by itself, waiting longer each time.
+- The events file also gives the bed temperature while the bed is hot, for example `35% layer 2 of 5, printing, bed hot, 55.0 °C`.
+- A sixth critter: the **3D printer**. Behind its window a little figure grows with your print. The bed glows while it heats, stays orange while it is hot (also after the print), and
+  the finished figure stays until you have seen it; otherwise the window is empty. Choose in the **Critter** menu whether its bed moves
+  down (like a P1S or X1) or its head moves up (like an A1). Like every critter, it also shows Claude's and your scripts' signals.
+- **Sources** in the right-click menu: choose what the critter listens to. **3D printer** and **Exports** run in the background, without a
+  window, start again with the critter, and stop with it. **Claude** can be switched off.
+- **Test ▸ Printing** in the right-click menu shows a made-up print of 15 seconds.
+
+### Changed
+- The README and the About window say that Desk Critter is independent of all the products it works with, not only of Anthropic.
+- `PRIVACY.md` is complete again: it now also covers the printer lock, who reads the printer's code, the programs that **Sources** starts,
+  and the scripts in `diag/`. One of those, `attention_diag.pyw`, records window titles if you run it. A test now compares the page with the code.
+- **What did I miss?** always keeps the last three messages of each source, so a busy one can't push out the others.
+
+### Fixed
+- `tools/critter_watch.py` in a window: selecting text there stopped the watching, so the critter missed exports until you pressed Esc.
+- `tools/install.py` now installs only from the clone it is in. Before, a `GIT_DIR` setting, or an unpacked copy inside another
+  Git repository, could make it look for versions in that other repository. The signature check applied there too.
+- Claude Code hooks on Windows: special letters in a message or project name were garbled, and some characters, such as a closing
+  curly quote or many emojis, made the critter miss the event, even an alert.
+- Events written at the same moment could overwrite each other on Windows, so the critter missed some. Writers now take turns.
+- `tools/critter_mcp.py` no longer stops when it gets a malformed request.
+- `diag/notif_probe.py` says so when there is no notification database, instead of ending in a Python error.
 
 ## v3.4 (2026-12-26)
 

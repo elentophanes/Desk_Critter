@@ -51,7 +51,7 @@ def mix(a, b, k):
 
 
 # "Working" dots above the critter: one fixed place per source, from left to right
-DOTS = (("claude", "#4FA8F7"), ("scripts", "#B57BFF"), ("printer", "#2CCFC0"))   # nothing reports as "printer" yet
+DOTS = (("claude", "#4FA8F7"), ("scripts", "#B57BFF"), ("printer", "#2CCFC0"))
 DOT_IDLE = "#8A8F98"      # small grey dot: this source isn't working, but another one is
 DOT_R, DOT_IDLE_R = 5.1, 3.2
 DOT_SPACING = 15

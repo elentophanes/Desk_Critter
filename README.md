@@ -4,9 +4,11 @@ A little critter that sits on your taskbar (Windows) or above the Dock (macOS) a
 when something has **finished** (green eyes and a wave), **needs you** (it bounces and makes its noise),
 or is **still working** (bouncing dots).
 
-It was built for the Claude apps (Claude Code and Claude Desktop), and works just as well for anything
-that takes a while: OpenSCAD renders, slicing, Arduino / ESP32 compiles and uploads, test runs, backups,
-your own scripts. Pick your critter: **Spider**, **Robot**, **Cat**, **Owl** or **ESP32 board**.
+It was originally built to keep an eye on the Claude apps (Claude Code and Claude Desktop). It now also watches
+[Bambu Lab 3D printers](#a-bambu-lab-3d-printer-critter_printerpy) on your own network, and works just as well for
+anything else that takes a while: OpenSCAD renders, slicing, Arduino / ESP32 compiles and uploads, test runs, backups,
+your own scripts. Pick your critter: **Spider**, **Robot**, **Cat**, **Owl**, **ESP32 board** or
+**3D printer**.
 
 Python standard library only: nothing to install except Python itself.
 
@@ -23,8 +25,10 @@ Feedback and contributions appreciated.
 In its current incarnation (v3.x) only the Windows version is tested, and the MacOS version is untested,
 although the Mac version has been tested in v2.x.
 
-> Desk_Critter is an independent project. It works with the Claude apps but is not affiliated with or
-> endorsed by Anthropic. Claude is a trademark of Anthropic.
+> Desk_Critter is an independent project. It works with products from others, such as the Claude apps, Bambu Lab
+> printers, OpenSCAD and Arduino tools, but is not affiliated with, endorsed by or supported by Anthropic, Bambu Lab,
+> Arduino, Espressif, OpenSCAD or the maker of any other product it works with. Claude is a trademark of Anthropic.
+> All other product names and trademarks belong to their owners.
 
 ## What it does
 
@@ -33,13 +37,16 @@ although the Mac version has been tested in v2.x.
 - **Double-click** opens the Claude desktop app (falls back to claude.ai only if the app isn't found)
 - **Drag** to move it; it remembers where you put it, also after a restart
   (handy for keeping it clear of the Windows notification pop-up, which covers the corner above the clock)
-- **Right-click** for a menu: Open Claude / **Critter ▸** / **Test ▸** (Alert, Done, Working) / **Mute sounds** /
+- **Right-click** for a menu: Open Claude / **Critter ▸** / **Sources ▸** / **Test ▸** (Alert, Done, Working, Printing) / **Mute sounds** /
   Clear alert / Back to corner / **About Desk Critter…** / **Check for updates…** / Quit. **Back to corner** also forgets the remembered position.
   **About** shows the version (and the installed tag), the critter, Python / Tk, the folder it runs from,
   the copyright and the licence: handy when reporting a bug.
   **Mute sounds** (a tick in the menu, remembered) keeps the bounce and the wave but silences every sound.
   **Check for updates…** asks GitHub for the newest version tag and offers to open the project page if there
   is a newer one. It only goes online when you click it, and sends nothing but the request itself.
+- **Choose what it listens to** from the right-click **Sources** menu; it is remembered.
+  **3D printer** and **Exports** (a folder where OpenSCAD or your slicer saves files) run in the background, without a window, and
+  stop when the critter stops. Your own scripts are always heard.
 - **Choose your critter** from the right-click **Critter** menu. It switches straight away and is remembered.
 - **Attention alert:** when something needs you, the critter gets red eyes, switches to its alert colours, bounces,
   waves fast and plays its own alert sound (meow, "whoo … whooo", beep-boop, buzzer or boing). After about 30 seconds
@@ -48,12 +55,13 @@ although the Mac version has been tested in v2.x.
   (the robot and ESP32 board light up green too), it gives a happy wave and plays a quiet "done" sound.
   No bounce, no colour change.
 - **Working dots:** a bouncing dot above the critter for each source that is busy, always in the same place: Claude on
-  the left (blue), your commands and scripts in the middle (purple). The place on the right is reserved for a 3D printer,
-  in a later version. Places that aren't busy show a small grey dot; when nothing is busy there are no dots.
+  the left (blue), your commands and scripts in the middle (purple). A 3D printer's is on the right (teal).
+  Places that aren't busy show a small grey dot; when nothing is busy there are no dots.
 - **Nothing gets lost:** Claude and your scripts are tracked separately. If something finishes during an alert, the
   green eyes wait and appear after it.
 - **Who was it?** Hover over the critter: a small bubble shows who has finished or needs you, with the message and the
-  time. That also clears it. Right-click → **What did I miss?** shows the last ten messages again.
+  time. That also clears it. Right-click → **What did I miss?** shows the last ten messages again,
+  with at least the last three of each source.
 - Hover over the critter or click it to clear what it shows. Switching to Claude clears Claude's own signals; a
   script's alert or green eyes stay until you hover or click.
 
@@ -64,6 +72,7 @@ How the critter finds out (more in the sections below):
 | Any command: `py tools\critter_run.py <command>` | if it fails | if it succeeds | yes |
 | OpenSCAD renders: `py tools\critter_scad.py part.scad` | if a render fails | when all are rendered | yes |
 | Exports landing in a folder: `py tools\critter_watch.py <folder>` | if the file is empty | yes | – |
+| A Bambu Lab 3D printer: `py tools\critter_printer.py` | if it pauses or fails | yes | yes |
 | Your own scripts: `py tools\critter_event.py help` / `done` | yes | yes | – |
 | Claude Code hooks | yes | yes | yes |
 | Claude Desktop tool in normal chats (`tools/critter_mcp.py`) | yes | yes | – |
@@ -78,6 +87,14 @@ How the critter finds out (more in the sections below):
 | Cat | right paw, swishes tail | green eyes, a short **purr** | red-orange, tail swishes fast, **meows** |
 | Owl | flaps both wings | green eyes, one soft "whoo" | red-orange, **"whoo ... whooo"** |
 | ESP32 board | two jumper-wire arms | LED eyes pulse green with a glow, antenna trace and header pins turn green, two-tone "OK" chirp | board turns red-orange, LEDs red, piezo **bip-bip-biiip** |
+| 3D printer | right arm | green eyes, three rising motor notes; the window and power light pulse green only when a print has finished | red-orange, motors sing **da-da-daaah** |
+
+The 3D printer also shows your print, if `critter_printer.py` is [watching your printer](#a-bambu-lab-3d-printer-critter_printerpy):
+the bed glows while it heats and stays orange while it is hot (from 40 °C, also after the print; grey means that it is no longer hot to touch), the figure behind the window grows with the layers, and it gets a face when the print has finished.
+Once you have seen that (hover or click), the window is empty until the next print.
+At the bottom of the **Critter ▸** menu you choose how it prints: the bed moves down (CoreXY printers such as the P1S and X1) or the
+head moves up (such as the A1).
+**Test ▸ Printing** shows all of that in 15 seconds, without a printer.
 
 Sounds: each critter plays its own alert sound instead of the Windows chime, and a quieter sound when
 something has finished. Don't want the "done" sounds? Set `CRITTER_DONE_SOUNDS = False` near the top of
@@ -125,7 +142,7 @@ The critter appears just above the clock.
 
 Start with a particular critter, or list them:
 ```powershell
-pyw .\desk_critter.pyw --critter robot      # spider, robot, cat, owl, esp32
+pyw .\desk_critter.pyw --critter robot      # spider, robot, cat, owl, esp32, printer
 py  .\desk_critter.pyw --list
 ```
 
@@ -144,7 +161,7 @@ py tools\install.py --startup
 
 This installs the newest version tag into `%USERPROFILE%\Tools\Desk_Critter` and creates a
 **Desk Critter** shortcut in your Startup folder, so it starts each time you sign in.
-Add a tag to pick a version (`py tools\install.py v3.4`) or `--dest D:\Somewhere` for another folder.
+Add a tag to pick a version (`py tools\install.py v3.5`) or `--dest D:\Somewhere` for another folder.
 
 Before copying anything, `install.py` checks that the tag is signed by the maintainer's key and refuses it
 otherwise (see [Verify your copy](#verify-your-copy)). Tags before v3.2 aren't signed; to install one, add
@@ -167,6 +184,12 @@ To stop it starting with Windows, remove the shortcut from the Startup folder (`
 3. Move the new shortcut into the Startup folder.
 
 The critter now starts each time you sign in. To stop that, remove the shortcut from the Startup folder.
+
+### 5. Optional: connect a 3D printer
+
+Only if you have a Bambu Lab printer and want the critter to watch it: see
+[A Bambu Lab 3D printer](#a-bambu-lab-3d-printer-critter_printerpy). Without one, skip this step: everything else works the same,
+and the critter doesn't look for a printer.
 
 ## Verify your copy
 
@@ -198,7 +221,7 @@ replace those files too, so always compare with a source the tamperer can't chan
 cd "$HOME\Documents\Desk_Critter"   # your repo folder
 git remote -v                        # must show https://github.com/elentophanes/Desk_Critter.git
 git fetch --tags
-git -c gpg.ssh.allowedSignersFile=.github/allowed_signers -c gpg.ssh.program=ssh-keygen verify-tag v3.4
+git -c gpg.ssh.allowedSignersFile=.github/allowed_signers -c gpg.ssh.program=ssh-keygen verify-tag v3.5
 ```
 
 Good result (the fingerprint must be exactly the one in the table above):
@@ -212,7 +235,7 @@ the maintainer's. Don't run or install it; please report it (see [SECURITY.md](S
 ### If you downloaded a ZIP
 
 Download all three files for the version from the
-[Releases page](https://github.com/elentophanes/Desk_Critter/releases): `Desk_Critter-v3.4.zip`,
+[Releases page](https://github.com/elentophanes/Desk_Critter/releases): `Desk_Critter-v3.5.zip`,
 `SHA256SUMS` and `SHA256SUMS.minisig`. Then check the signature first, then the ZIP.
 
 **Windows** (PowerShell, in the folder with the three files). Install minisign once with
@@ -224,7 +247,7 @@ minisign -Vm SHA256SUMS -P RWTM6pijKLU/GohkVvpcjRJVNVfF11xmboP51RVPN2KNBWw1AZHBb
 
 # 2. Does the ZIP match SHA256SUMS?
 $want = (Get-Content SHA256SUMS -Raw).Split(' ')[0]
-$have = (Get-FileHash Desk_Critter-v3.4.zip -Algorithm SHA256).Hash
+$have = (Get-FileHash Desk_Critter-v3.5.zip -Algorithm SHA256).Hash
 if ($want -and $have -and ($have -eq $want)) { "OK: the ZIP matches" } else { "NOT OK: file missing or checksum different - don't use this ZIP" }
 ```
 
@@ -235,8 +258,8 @@ minisign -Vm SHA256SUMS -P RWTM6pijKLU/GohkVvpcjRJVNVfF11xmboP51RVPN2KNBWw1AZHBb
 shasum -a 256 -c SHA256SUMS          # Linux: sha256sum -c SHA256SUMS
 ```
 
-Good results: `Signature and comment signature verified` with `Trusted comment: Desk Critter v3.4 SHA256SUMS`,
-then `OK: the ZIP matches` (Windows) or `Desk_Critter-v3.4.zip: OK` (macOS).
+Good results: `Signature and comment signature verified` with `Trusted comment: Desk Critter v3.5 SHA256SUMS`,
+then `OK: the ZIP matches` (Windows) or `Desk_Critter-v3.5.zip: OK` (macOS).
 If either check fails, or a command says it can't find a file, don't unpack the ZIP; download it again from the Releases page, and if it still
 fails, please report it (see [SECURITY.md](SECURITY.md)).
 
@@ -443,6 +466,53 @@ pyw tools\critter_watch.py C:\3D -r                       # no console window
 - The OpenSCAD window shows no "working" state, so there are no working dots while F6 renders; for dots,
   render with `critter_scad.py`.
 
+## A Bambu Lab 3D printer (`critter_printer.py`)
+
+**This is optional.** Installing the critter doesn't set up a printer, and without one nothing else changes. You can choose the
+3D printer critter without a printer too: its window then stays empty.
+
+The critter can watch a printer on your own network: a teal dot while it prints, green eyes when the print has finished, and an
+alert when it pauses or fails, with the reason if the printer gives one. When the bed has cooled down to below 35 °C after a finished print, it tells you
+that the print is ready to remove (green eyes and the sound again).
+If you cancel a print yourself, the dot just goes away.
+
+**Set the printer up once.** You need three things, which the printer shows in its own settings menu (where exactly differs per model):
+
+| What | Where to look |
+|---|---|
+| IP address, such as `192.168.1.50` | The printer's network (WLAN) settings |
+| Access code | The same place, near the address |
+| Serial number | The printer's device information |
+
+Then run this in the critter's folder (`cd "$HOME\Tools\Desk_Critter"` if you used `install.py`), with the printer switched on:
+
+```powershell
+py tools\critter_setup.py printer
+```
+
+It asks for the three, connects to the printer to check them, and only stores them if that works. The access code goes into Windows
+Credential Manager or the macOS Keychain, never into a file.
+
+Then right-click the critter → **Sources ▸ 3D printer**. That's all: from then on it starts and stops with the critter.
+
+You can also run it yourself, to see the printer's status:
+
+```powershell
+py tools\critter_printer.py             # also shows the status, until you press Ctrl+C
+py tools\critter_printer.py --quiet     # only tells the critter
+pyw tools\critter_printer.py            # no console window (stop it in Task Manager)
+```
+
+- To check the connection later: `py tools\critter_setup.py test printer`. To forget the printer: `py tools\critter_setup.py remove printer`.
+- If the critter can't find the printer any more, its address may have changed. Look it up and run the setup again; to prevent it,
+  give the printer a fixed address in your router.
+- If you choose **Sources ▸ 3D printer** before the setup, it switches itself off again and shows you the command to run.
+- It only reads. It can't start, pause, stop or change anything on the printer.
+- It has to be running to notice something. If a print finishes during a lost connection, you hear about it on reconnecting.
+- A lost connection isn't an alert: the printer may simply be off. The dot goes away after 10 minutes.
+- Only one runs at a time. If you run it yourself, the critter's own one waits until yours has stopped.
+- Tested with a P1S on Windows. Other models may report some things differently.
+
 ## Let Claude wave after every chat reply (Claude Desktop tool)
 
 `tools/critter_mcp.py` gives Claude Desktop two small tools, **wave** and **alert**, which do exactly what
@@ -488,7 +558,7 @@ If Settings → Developer shows an error, try the full path to Python instead of
 
 ## macOS
 
-The Mac version was tested on a real Mac up to v2.4. Versions 3.0 to 3.4 have not been retested on a Mac yet, so treat them as untested there, and please report anything that doesn't work.
+The Mac version was tested on a real Mac up to v2.4. Versions 3.0 to 3.5 have not been retested on a Mac yet, so treat them as untested there, and please report anything that doesn't work.
 
 ### Prerequisites
 
@@ -518,7 +588,7 @@ cd Desk_Critter
 Or download a release ZIP with `SHA256SUMS` and `SHA256SUMS.minisig` from the
 [Releases page](https://github.com/elentophanes/Desk_Critter/releases), check it
 (see [Verify your copy](#verify-your-copy)), unpack it, and `cd` into the unpacked folder,
-e.g. `cd ~/Downloads/Desk_Critter-v3.4`. GitHub Desktop works too.
+e.g. `cd ~/Downloads/Desk_Critter-v3.5`. GitHub Desktop works too.
 
 ### Run it
 
@@ -709,8 +779,9 @@ With `DEBUG_LOG = True` events are written to `desk_critter.log` (git-ignored).
 | File | Purpose |
 |---|---|
 | `desk_critter.pyw` | The program: window, alerts, menu, settings |
-| `critters/` | One file per critter (`spider.py`, `robot.py`, `cat.py`, `owl.py`, `esp32.py`) plus shared drawing helpers (`_painter.py`) |
+| `critters/` | One file per critter (`spider.py`, `robot.py`, `cat.py`, `owl.py`, `esp32.py`, `printer.py`) plus shared drawing helpers (`_painter.py`) |
 | `critter_signals.py` | Keeps track of who is working, has finished or needs you, per source |
+| `critter_sources.py` | Runs the watchers you switch on in the **Sources** menu |
 | `critter_panel.py` | The small window with messages: the hover bubble and "What did I miss?" |
 | `critter_hook.py` | Run by Claude Code hooks to tell the critter "finished" / "needs you" even when Claude is in front |
 | `platforms/` | Operating-system specifics: `windows.py`, `macos.py`, `_base.py` (defaults and the list of functions each must provide) |
@@ -723,6 +794,8 @@ With `DEBUG_LOG = True` events are written to `desk_critter.log` (git-ignored).
 | `tools/critter_event.py` | Wave (`done`) or alert (`help`) on demand, from your own scripts |
 | `tools/critter_run.py` | Runs any command: working dots while it runs, then green eyes or an alert |
 | `tools/critter_scad.py` | Renders OpenSCAD models (files, formats, `-D` values, Customizer parameter sets): working dots, then green eyes or an alert |
+| `tools/critter_setup.py` | Checks and stores the address and access code of a Bambu Lab printer, for `critter_printer.py` |
+| `tools/critter_printer.py` | Watches a Bambu Lab printer on your own network, read-only, and tells the critter. Set the printer up with `critter_setup.py` first |
 | `tools/critter_watch.py` | Watches folders and waves when an export (STL, 3MF, G-code, ...) has been written |
 | `tools/critter_mcp.py` | Claude Desktop tools `wave` / `alert` (tiny MCP server) so chats can signal the critter |
 | `tools/install.py` | Installs a tagged version outside the repo, optionally with a start-with-Windows shortcut; checks the tag's signature first |
@@ -737,6 +810,12 @@ With `DEBUG_LOG = True` events are written to `desk_critter.log` (git-ignored).
 | `diag/test_update.py` | Tests "Check for updates": secure connection and messages (`--online` also really asks GitHub) |
 | `diag/test_instance.py` | Tests that only one critter runs at a time (temporary folder, doesn't touch your critter) |
 | `diag/test_release.py` | Tests `tools/release.py` with a practice repository and a throw-away key (temporary folder, nothing goes online) |
+| `diag/test_hook.py` | Tests the Claude Code hook, `critter_event.py` and the Claude Desktop tool (temporary folder, doesn't touch your critter) |
+| `diag/test_tools.py` | Tests the sound scripts, the preview tool and the diagnostic scripts (temporary folder) |
+| `diag/test_install.py` | Tests `tools/install.py` with a practice repository and throw-away keys (temporary folder, doesn't touch your installed critter) |
+| `diag/test_printer.py` | Tests the printer connection with a fake printer on your own computer |
+| `diag/test_setup.py` | Tests `critter_setup.py` with a stand-in password store and made-up codes (`--real` also tries one made-up entry in your real store) |
+| `diag/test_sources.py` | Tests that the critter's own watchers start, stop and never stay behind |
 | `diag/test_scad.py` | Tests for `critter_scad.py` and `critter_watch.py` with a fake OpenSCAD (temporary folder, doesn't touch your critter) |
 | `LICENSE`, `COMMERCIAL.md` | PolyForm Noncommercial License 1.0.0; commercial licensing |
 | `CONTRIBUTING.md`, `CLA.md` | How to contribute; the Contributor License Agreement |
@@ -749,6 +828,7 @@ With `DEBUG_LOG = True` events are written to `desk_critter.log` (git-ignored).
 
 | Tag | Change |
 |---|---|
+| v3.5 | **3D printer:** watches a Bambu Lab printer on your own network, read-only: a working dot while it prints, green eyes when it has finished and when the print is ready to remove, an alert when it pauses or fails. A sixth critter, the **3D printer**, shows the print growing. **Sources** in the right-click menu chooses what the critter listens to, and can watch your printer and an exports folder in the background. Claude Code hooks no longer lose events with special characters, or events written at the same moment |
 | v3.4 | **Who wants you?** Hover over the critter: a small bubble shows who has finished or needs you, with the message. **What did I miss?** in the right-click menu shows the last ten messages. Claude and your scripts are tracked separately, so nothing gets lost, and each has its own working dot in a fixed place. Alerts calm down after about 30 seconds, but keep their colours, now with red eyes for every critter. **Check for updates** works again when Windows holds an expired certificate |
 | v3.3 | **OpenSCAD:** `tools/critter_scad.py` renders models (several files, formats, Customizer parameter sets) with working dots, then green eyes, or an alert with OpenSCAD's first error; `tools/critter_watch.py` waves when an exported file has been written. Only one critter runs at a time. `critter_run` finds programs only on `PATH` on Windows and quotes batch files more safely |
 | v3.2 | Security hardening: `~/.desk-critter` is private to you (it holds project names and Claude's messages); `desk_critter.log` rotates at 256 kB; notification databases are always opened read-only, even with `#` or `%` in the path; a double-click only starts the Start-menu app named exactly "Claude"; `critter_run` refuses risky arguments to batch files; README notes on Full Disk Access and the install folder. **Signed releases**: tags and release ZIPs are signed, `tools/install.py` refuses unsigned or foreign-signed tags (`--allow-unsigned` for older ones), `tools/release.py` for the maintainer; README **Verify your copy**, `SECURITY.md`, `PRIVACY.md`. The log no longer records other programs' window titles; `diag/check.py` also checks the main program files and that only the standard library is used |
@@ -791,7 +871,8 @@ Desk_Critter is **source-available**, not open source in the OSI sense.
 **Artwork and sounds:** the critter designs (drawn in code in `critters/*.py`) and their sounds
 (`critters/*.wav`) are part of the software and covered by the same license.
 
-**Trademark note:** Claude is a trademark of Anthropic. Desk_Critter works with the Claude apps but is an independent project,
-not affiliated with or endorsed by Anthropic.
+**Trademark note:** Claude is a trademark of Anthropic. All other product names and trademarks, such as Bambu Lab, Arduino,
+ESP32 and OpenSCAD, belong to their owners and are only used to say what Desk_Critter works with. It is an independent
+project, not affiliated with, endorsed by or supported by any of them.
 
 Copyright (c) 2026 Elentophanes
