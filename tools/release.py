@@ -4,24 +4,25 @@
 # Commercial use requires a separate license — see COMMERCIAL.md.
 # Required Notice: Copyright (c) 2026 Elentophanes (https://github.com/elentophanes/Desk_Critter)
 """
-Make a signed release (maintainer only). Run it in the PUBLIC clone, after the wm release of this
-version has been merged into public main (WORKFLOW.md section 6, step 7), with everything committed:
+Make a signed release (maintainer only). Run it in a clone of the official repository
+(https://github.com/elentophanes/Desk_Critter), on main, with this version merged and everything committed:
 
     py tools\\release.py 3.2              tag v3.2, build the release files, sign and check everything
     py tools\\release.py 3.2 --check      only the checks in step 1; changes nothing
     py tools\\release.py 3.2 --reuse-tag  v3.2 already exists (an earlier run stopped): check it, then build
 
-  1. checks: this is the public repo (not Desk_Critter-master), on main, nothing uncommitted, same as
+  1. checks: origin is the official repository, on main, nothing uncommitted, same as
      origin/main, VERSION in desk_critter.pyw is 3.2, v3.2 not tagged yet, diag/check.py and
      diag/test_security.py pass, minisign and its secret key are found
   2. git tag -s v3.2, then checks the signature against .github/allowed_signers
-  3. Desk_Critter-v3.2.zip   made with git archive, so it holds exactly what the tag holds
+  3. Desk_Critter-v3.2.zip   made with git archive, so it holds exactly what the tag holds, byte for byte
+                             on any computer (see RELEASING.md for how anyone can rebuild and compare it)
   4. SHA256SUMS and SHA256SUMS.minisig (minisign asks for its password),
      then checks the signature against .github/minisign.pub
   5. prints the commands to push the tag and publish the GitHub Release
 
-The three files go to release_out\\v3.2 NEXT TO the repo folder (like wm_out), not inside it, so the
-next robocopy /MIR into the public clone can't remove them; --out chooses another folder.
+The three files go to release_out\\v3.2 NEXT TO the repo folder, not inside it, so later updates of
+the clone can't remove them; --out chooses another folder.
 Nothing is pushed or uploaded, and nothing is deleted: if one of the files already exists, it stops.
 Needs Git with SSH signing set up, and minisign with its secret key in
 %USERPROFILE%\\.minisign\\desk_critter.key (or give --minisign-key).
@@ -42,6 +43,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from install import verify_tag                          # noqa: E402  (same check the installer uses)
 
 MINISIGN_PUB = os.path.join(REPO, ".github", "minisign.pub")
+OFFICIAL_URL = "https://github.com/elentophanes/Desk_Critter"
+OFFICIAL_ORIGIN = r"(https://github\.com/|git@github\.com:)elentophanes/Desk_Critter(\.git)?/?"
 DEFAULT_KEY = os.path.join(os.path.expanduser("~"), ".minisign", "desk_critter.key")
 
 
@@ -62,11 +65,11 @@ def fail(text):
 
 def checks(version, tag, args, dist):
     print("[1] checks")
-    remote = run("git", "remote", "get-url", "origin", check=False)
-    if "desk_critter-master" in remote.lower():
-        fail("this is the master repo. Releases are signed in the PUBLIC clone after the wm release "
-             "(WORKFLOW.md section 6).")
-    ok(f"public repo ({remote or 'no origin'})")
+    remote = run("git", "config", "--get", "remote.origin.url", check=False)
+    if not re.fullmatch(OFFICIAL_ORIGIN, remote.strip(), re.IGNORECASE):
+        fail(f"origin is {remote or 'not set'}, not the official repository {OFFICIAL_URL}. "
+             "Releases are made only from a clone of it.")
+    ok(f"official repository ({remote})")
     if run("git", "rev-parse", "--abbrev-ref", "HEAD") != "main":
         fail("not on main. Releases are made from main: git switch main")
     ok("on main")
@@ -154,7 +157,10 @@ def main():
     print(f"\n[3] {zip_name}")
     os.makedirs(dist, exist_ok=True)
     zip_path = os.path.join(dist, zip_name)
-    run("git", "archive", "--format=zip", f"--prefix=Desk_Critter-{tag}/", "-o", zip_path, tag)
+    # core.autocrlf=false: the ZIP holds the repo's exact bytes (LF line endings) on every computer, so anyone
+    # can rebuild it from the tag and compare (RELEASING.md). Git for Windows would otherwise write CRLF.
+    run("git", "-c", "core.autocrlf=false", "archive", "--format=zip", f"--prefix=Desk_Critter-{tag}/",
+        "-o", zip_path, tag)
     digest = hashlib.sha256(open(zip_path, "rb").read()).hexdigest()
     ok(f"{os.path.getsize(zip_path):,} bytes, SHA256 {digest}")
 

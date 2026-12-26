@@ -37,6 +37,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from critter_event import send          # writes the line the critter follows
 
 CMD_SPECIAL = set('&|<>^%!"\r\n')   # cmd.exe would act on these in a .bat/.cmd argument
+EXE_SPECIAL = set('%!')             # cmd.exe acts on these even inside quotes, so not allowed in a batch file's path
+NO_CWD = "NoDefaultCurrentDirectoryInExePath"   # Windows: don't look for programs in the current folder
 TICK_SECONDS = 60      # "still working" this often; the critter drops the dots after 600 s of silence
 
 
@@ -59,6 +61,43 @@ def safe_send(kind, text, session):
         print(f"critter_run: could not tell the critter ({e})", file=sys.stderr)
 
 
+def find_program(name):
+    """Full path of the program to run, or None. Like PowerShell, a bare name is looked up on PATH only:
+    on Windows Python would otherwise try the current folder first, so a git.bat in a downloaded project
+    would run instead of the real git. An explicit path (.\\build.bat, C:\\x\\y.exe) still works.
+    The setting is only changed during the lookup, so the command itself runs with your normal environment."""
+    if os.name != "nt":
+        return shutil.which(name)
+    saved = os.environ.get(NO_CWD)
+    os.environ[NO_CWD] = "1"
+    try:
+        return shutil.which(name)
+    finally:
+        if saved is None:
+            os.environ.pop(NO_CWD, None)
+        else:
+            os.environ[NO_CWD] = saved
+
+
+def unsafe_for_cmd(args):
+    """The cmd.exe special characters found in args (sorted text), or '' if none.
+    Python cannot quote these safely for a batch file, so they could run a second command."""
+    return "".join(sorted({ch for a in args for ch in a if ch in CMD_SPECIAL}))
+
+
+def batch_command_line(exe, args):
+    """The command line cmd.exe gets for a .bat/.cmd file. The batch file's path is always in quotes, and so is
+    every argument with a space or a bracket, so '&', '(' or ')' in them are plain text to cmd.exe.
+    (Arguments with CMD_SPECIAL characters have already been refused, so none contains a quote.)"""
+    parts = [f'"{exe}"']
+    for a in args:
+        q = subprocess.list2cmdline([a])
+        if ("(" in q or ")" in q) and not q.startswith('"'):
+            q = f'"{q}"'
+        parts.append(q)
+    return " ".join(parts)
+
+
 def parse(args):
     name = None
     while args:
@@ -72,12 +111,6 @@ def parse(args):
     return name, args
 
 
-def unsafe_for_cmd(args):
-    """The cmd.exe special characters found in args (sorted text), or '' if none.
-    Python cannot quote these safely for a batch file, so they could run a second command."""
-    return "".join(sorted({ch for a in args for ch in a if ch in CMD_SPECIAL}))
-
-
 def main(args):
     name, command = parse(list(args))
     if not command:
@@ -86,7 +119,7 @@ def main(args):
     name = name or os.path.splitext(os.path.basename(command[0]))[0]
     session = f"run-{os.getpid()}"
 
-    exe = shutil.which(command[0])
+    exe = find_program(command[0])
     if exe is None:
         safe_send("help", f"{name}: command not found ({command[0]})", session)
         safe_send("end", "", session)
@@ -103,11 +136,18 @@ def main(args):
                   f"{bad!r}, which cmd.exe would treat as a command character. Run it with cmd /c yourself "
                   f"if you mean it.", file=sys.stderr)
             return 2
+        bad = "".join(sorted(set(exe) & EXE_SPECIAL))
+        if bad:
+            safe_send("help", f"{name}: refused, batch file path has {bad!r}", session)
+            safe_send("end", "", session)
+            print(f"critter_run: refused: the path {exe} contains {bad!r}, which cmd.exe would treat as a "
+                  f"variable. Move or rename the batch file.", file=sys.stderr)
+            return 2
 
     start = time.monotonic()
     safe_send("busy", f"{name} running", session)
     try:
-        proc = subprocess.Popen(subprocess.list2cmdline(argv) if use_shell else argv, shell=use_shell)
+        proc = subprocess.Popen(batch_command_line(exe, command[1:]) if use_shell else argv, shell=use_shell)
     except OSError as e:
         safe_send("help", f"{name}: could not start ({e})", session)
         safe_send("end", "", session)

@@ -1,5 +1,7 @@
 # Desk_Critter
 
+[![CLA assistant](https://cla-assistant.io/readme/badge/elentophanes/Desk_Critter)](https://cla-assistant.io/elentophanes/Desk_Critter)
+
 A little critter that sits on your taskbar (Windows) or above the Dock (macOS) and tells you, at a glance,
 when something has **finished** (green eyes and a wave), **needs you** (it bounces and makes its noise),
 or is **still working** (three bouncing dots).
@@ -12,6 +14,7 @@ Python standard library only: nothing to install except Python itself.
 
 **The only official source is <https://github.com/elentophanes/Desk_Critter>.** Copies anywhere else may
 have been changed. From v3.2 every release is signed; see [Verify your copy](#verify-your-copy).
+How releases are made, and how to rebuild one yourself: [RELEASING.md](RELEASING.md).
 What the critter reads, watches and connects to is listed in [PRIVACY.md](PRIVACY.md).
 
 The code and the documentation was created using AI native coding techniques with the assistance of 
@@ -53,6 +56,8 @@ How the critter finds out (more in the sections below):
 | Signal | Alert | Done | Working dots |
 |---|---|---|---|
 | Any command: `py tools\critter_run.py <command>` | if it fails | if it succeeds | yes |
+| OpenSCAD renders: `py tools\critter_scad.py part.scad` | if a render fails | when all are rendered | yes |
+| Exports landing in a folder: `py tools\critter_watch.py <folder>` | if the file is empty | yes | – |
 | Your own scripts: `py tools\critter_event.py help` / `done` | yes | yes | – |
 | Claude Code hooks | yes | yes | yes |
 | Claude Desktop tool in normal chats (`tools/critter_mcp.py`) | yes | yes | – |
@@ -133,7 +138,7 @@ py tools\install.py --startup
 
 This installs the newest version tag into `%USERPROFILE%\Tools\Desk_Critter` and creates a
 **Desk Critter** shortcut in your Startup folder, so it starts each time you sign in.
-Add a tag to pick a version (`py tools\install.py v3.2`) or `--dest D:\Somewhere` for another folder.
+Add a tag to pick a version (`py tools\install.py v3.3`) or `--dest D:\Somewhere` for another folder.
 
 Before copying anything, `install.py` checks that the tag is signed by the maintainer's key and refuses it
 otherwise (see [Verify your copy](#verify-your-copy)). Tags before v3.2 aren't signed; to install one, add
@@ -141,6 +146,8 @@ otherwise (see [Verify your copy](#verify-your-copy)). Tags before v3.2 aren't s
 
 To update later: quit the critter, run `py tools\install.py`, start the critter again. Program files are
 overwritten; your settings and log in that folder are kept, and nothing is deleted.
+Only one critter runs at a time: if one is already running, starting another does nothing.
+
 To stop it starting with Windows, remove the shortcut from the Startup folder (`Win+R`, `shell:startup`).
 
 > **Keep the install folder private.** The critter runs every `.py` file in its `critters\` folder,
@@ -185,7 +192,7 @@ replace those files too, so always compare with a source the tamperer can't chan
 cd "$HOME\Documents\Desk_Critter"   # your repo folder
 git remote -v                        # must show https://github.com/elentophanes/Desk_Critter.git
 git fetch --tags
-git -c gpg.ssh.allowedSignersFile=.github/allowed_signers -c gpg.ssh.program=ssh-keygen verify-tag v3.2
+git -c gpg.ssh.allowedSignersFile=.github/allowed_signers -c gpg.ssh.program=ssh-keygen verify-tag v3.3
 ```
 
 Good result (the fingerprint must be exactly the one in the table above):
@@ -199,7 +206,7 @@ the maintainer's. Don't run or install it; please report it (see [SECURITY.md](S
 ### If you downloaded a ZIP
 
 Download all three files for the version from the
-[Releases page](https://github.com/elentophanes/Desk_Critter/releases): `Desk_Critter-v3.2.zip`,
+[Releases page](https://github.com/elentophanes/Desk_Critter/releases): `Desk_Critter-v3.3.zip`,
 `SHA256SUMS` and `SHA256SUMS.minisig`. Then check the signature first, then the ZIP.
 
 **Windows** (PowerShell, in the folder with the three files). Install minisign once with
@@ -211,8 +218,8 @@ minisign -Vm SHA256SUMS -P RWTM6pijKLU/GohkVvpcjRJVNVfF11xmboP51RVPN2KNBWw1AZHBb
 
 # 2. Does the ZIP match SHA256SUMS?
 $want = (Get-Content SHA256SUMS -Raw).Split(' ')[0]
-$have = (Get-FileHash Desk_Critter-v3.2.zip -Algorithm SHA256).Hash
-if ($have -eq $want) { "OK: the ZIP matches" } else { "MISMATCH: don't use this ZIP" }
+$have = (Get-FileHash Desk_Critter-v3.3.zip -Algorithm SHA256).Hash
+if ($want -and $have -and ($have -eq $want)) { "OK: the ZIP matches" } else { "NOT OK: file missing or checksum different - don't use this ZIP" }
 ```
 
 **macOS** (Terminal, in the folder with the three files). Install minisign once with `brew install minisign`.
@@ -222,10 +229,15 @@ minisign -Vm SHA256SUMS -P RWTM6pijKLU/GohkVvpcjRJVNVfF11xmboP51RVPN2KNBWw1AZHBb
 shasum -a 256 -c SHA256SUMS          # Linux: sha256sum -c SHA256SUMS
 ```
 
-Good results: `Signature and comment signature verified` with `Trusted comment: Desk Critter v3.2 SHA256SUMS`,
-then `OK: the ZIP matches` (Windows) or `Desk_Critter-v3.2.zip: OK` (macOS).
-If either check fails, don't unpack the ZIP; download it again from the Releases page, and if it still
+Good results: `Signature and comment signature verified` with `Trusted comment: Desk Critter v3.3 SHA256SUMS`,
+then `OK: the ZIP matches` (Windows) or `Desk_Critter-v3.3.zip: OK` (macOS).
+If either check fails, or a command says it can't find a file, don't unpack the ZIP; download it again from the Releases page, and if it still
 fails, please report it (see [SECURITY.md](SECURITY.md)).
+
+### Rebuild it yourself (optional)
+
+Each release ZIP is made from its signed tag, so anyone with Git can make it again and compare, without relying on
+the minisign signature: see [RELEASING.md](RELEASING.md#rebuild-a-release-zip-yourself).
 
 ### Older versions
 
@@ -312,7 +324,7 @@ Put `py tools\critter_run.py` in front of any command. The critter shows its blu
 runs, then green eyes and a wave if it succeeded, or the alert if it failed:
 
 ```powershell
-py tools\critter_run.py openscad -o part.stl part.scad
+py tools\critter_run.py openscad -o part.stl part.scad      # for OpenSCAD, critter_scad.py (below) does more
 py tools\critter_run.py --name "ESP32 upload" arduino-cli upload -p COM5 --fqbn esp32:esp32:esp32 sketch
 ```
 
@@ -327,9 +339,102 @@ py tools\critter_run.py --name "ESP32 upload" arduino-cli upload -p COM5 --fqbn 
 - `--name "text"` names the job (default: the program's name). Use `--` before a command that itself starts with `--`.
 - Long jobs are fine: it tells the critter "still working" every minute.
 - It runs programs, not PowerShell commands. For those, wrap them: `py tools\critter_run.py pwsh -c "Copy-Item ..."`.
+- Like PowerShell, it looks for a program by name on your PATH only, never in the current folder, so a `git.bat`
+  inside a downloaded project can't stand in for the real `git`. To run a program from the current folder, say so:
+  `py tools\critter_run.py .\build.bat`.
 - Batch files (`.bat`, `.cmd`) are refused if an argument contains `& | < > ^ % ! "`: cmd.exe would treat
   those as commands, and they can't be quoted safely. Run such a call with `cmd /c` yourself if you mean it.
+  Arguments with brackets, like `part (2).stl`, are fine: they are quoted. A batch file whose own path contains
+  `%` or `!` is refused.
 - From the installed copy: `py C:\Users\<you>\Tools\Desk_Critter\tools\critter_run.py ...`. On a Mac use `python3 tools/critter_run.py ...`.
+
+## OpenSCAD: renders and exports (`critter_scad.py`, `critter_watch.py`)
+
+Two helpers for OpenSCAD. Use either or both.
+
+### Render from the command line: `critter_scad.py`
+
+Like `critter_run.py`, but it knows OpenSCAD: it finds it, names the output for you, renders several files
+(or every parameter set from the Customizer) in one go, and checks the result properly.
+
+```powershell
+py tools\critter_scad.py part.scad                       # part.stl next to part.scad
+py tools\critter_scad.py *.scad -f 3mf                   # every .scad in the folder, as 3MF
+py tools\critter_scad.py lid.scad box.scad -f stl,png    # each as STL and as a PNG picture
+py tools\critter_scad.py models -o exports               # every .scad in models\, results in exports\
+py tools\critter_scad.py tag.scad -D "name=\"Anna\"" -o anna.stl   # set variables; one render: -o is the file
+py tools\critter_scad.py tag.scad --sets tag.json        # every parameter set saved in the Customizer
+py tools\critter_scad.py tag.scad --sets tag.json --set Small --set Large   # only those sets
+py tools\critter_scad.py box.scad -- --backend=manifold  # anything after -- goes to OpenSCAD as is
+py tools\critter_scad.py *.scad --dry-run                # only show the commands it would run
+```
+
+| What happens | The critter | Its log says |
+|---|---|---|
+| while rendering | working dots | `event (busy): openscad: rendering 3 files` |
+| all rendered | green eyes, wave, quiet done sound | `openscad: 3 files rendered (2 min 13 s), 1 warning` |
+| any failed | alert | `openscad: lid.stl failed: Parser error: syntax error in file lid.scad, line 3 (1 of 3 failed; 2 min 13 s)` |
+| OpenSCAD not found | alert | `openscad: not found` |
+| Ctrl+C | dots stop, no alert | `openscad interrupted` |
+
+| Option | Meaning |
+|---|---|
+| `-f LIST` | output type(s), comma-separated: `stl` (default), `3mf`, `png`, `svg`, `dxf`, `off`, `amf`, `obj` … |
+| `-o PATH` | a folder for the results (made if needed); for a single render it can be the file itself |
+| `-D NAME=VALUE` | set a variable for every render (repeatable; strings need quotes inside: `-D "name=\"Anna\""`) |
+| `--sets FILE.json` | the parameter file the Customizer saves next to the model: one render per set, named `<model>_<set>.<ext>` |
+| `--set NAME` | only that parameter set (repeatable) |
+| `--strict` | count warnings as failures |
+| `--openscad PATH` | OpenSCAD's location, if it isn't found automatically |
+| `--dry-run` | print the OpenSCAD commands, render nothing |
+| `-- ...` | pass the rest to OpenSCAD unchanged |
+
+- **A render counts as failed** if OpenSCAD exits with an error, prints an `ERROR:` line (e.g. a failed
+  `assert`), or doesn't write the output file (e.g. the model is empty). An empty output file also counts.
+- **Warnings** count as success, and their number is shown. Add `--strict` to make them failures.
+- **Two renders that would write the same file** are refused before anything starts, e.g. parameter sets named
+  `A B` and `A/B` (both become `A_B`), or two `part.scad` from different folders with one `-o` folder.
+- All renders run even if one fails; the summary lists the failures. Exit code: 0 all rendered, 1 some failed,
+  2 bad arguments, 127 OpenSCAD not found, 130 Ctrl+C, so it works in scripts.
+- **Finding OpenSCAD:** `--openscad "C:\path\openscad.com"`, else the `OPENSCAD` environment variable,
+  else `openscad` on your PATH (like `critter_run`, never the current folder), else the usual install folders
+  (`C:\Program Files\OpenSCAD\`, also the Nightly; `/Applications/OpenSCAD.app` on a Mac). On Windows it
+  prefers `openscad.com`, the console version, so OpenSCAD's messages appear in your terminal.
+- **Files:** a folder means every `.scad` directly in it; wildcards work in cmd.exe and PowerShell too.
+  Name only your top-level files: library files that are just `use <...>`d would be rendered as well.
+- From the installed copy: `py C:\Users\<you>\Tools\Desk_Critter\tools\critter_scad.py ...`. On a Mac use `python3`.
+
+### Wave when an export lands: `critter_watch.py`
+
+For when you work in the OpenSCAD window: press F6, then F7 (Export as STL), and get on with something
+else. `critter_watch.py` watches your project folders and waves as soon as the exported file has been
+written. It also works for anything else that writes files, such as your slicer's G-code.
+
+```powershell
+py tools\critter_watch.py                                 # watch the current folder
+py tools\critter_watch.py C:\3D\parts C:\3D\exports       # watch these folders
+py tools\critter_watch.py C:\3D -r                        # ... and every folder inside
+py tools\critter_watch.py C:\3D -r --ext stl,3mf,gcode,bgcode   # also slicer output
+pyw tools\critter_watch.py C:\3D -r                       # no console window
+```
+
+| A watched file… | The critter | Its log says |
+|---|---|---|
+| is written and stops changing | green eyes, wave | `export: part.stl (1.4 MB)` |
+| several at once | one wave | `export: 3 files (lid.stl, box.stl, base.stl)` |
+| is empty (0 bytes) | alert | `export: part.stl is empty` |
+
+- It counts a file once it has stayed unchanged for 2 seconds (`--settle`), so a big export gives one
+  wave at the end, not one per chunk. Files already there when it starts don't count; re-exporting over
+  one does.
+- Default file types: `stl, 3mf, amf, off, obj`. `--ext` replaces the list. Hidden folders and files
+  starting with `.` or `~` are skipped.
+- It only looks at file names, sizes and times, once a second (`--interval`); it never opens the files.
+  Stop it with Ctrl+C (with `pyw`, end it in Task Manager: it shows as `pythonw.exe`).
+- Start it with Windows: make a shortcut in your Startup folder (`Win+R`, `shell:startup`) with the target
+  `pyw C:\Users\<you>\Tools\Desk_Critter\tools\critter_watch.py C:\3D -r`.
+- The OpenSCAD window shows no "working" state, so there are no working dots while F6 renders; for dots,
+  render with `critter_scad.py`.
 
 ## Let Claude wave after every chat reply (Claude Desktop tool)
 
@@ -376,7 +481,7 @@ If Settings → Developer shows an error, try the full path to Python instead of
 
 ## macOS
 
-The Mac version was tested on a real Mac up to v2.4. Version 3.1 has not been retested on a Mac yet, so treat it as untested there, and please report anything that doesn't work.
+The Mac version was tested on a real Mac up to v2.4. Versions 3.0 to 3.3 have not been retested on a Mac yet, so treat them as untested there, and please report anything that doesn't work.
 
 ### Prerequisites
 
@@ -406,7 +511,7 @@ cd Desk_Critter
 Or download a release ZIP with `SHA256SUMS` and `SHA256SUMS.minisig` from the
 [Releases page](https://github.com/elentophanes/Desk_Critter/releases), check it
 (see [Verify your copy](#verify-your-copy)), unpack it, and `cd` into the unpacked folder,
-e.g. `cd ~/Downloads/Desk_Critter-v3.2`. GitHub Desktop works too.
+e.g. `cd ~/Downloads/Desk_Critter-v3.3`. GitHub Desktop works too.
 
 ### Run it
 
@@ -606,24 +711,30 @@ With `DEBUG_LOG = True` events are written to `desk_critter.log` (git-ignored).
 | `tools/preview_critters.py` | Draws all critters into an SVG for checking designs |
 | `tools/critter_event.py` | Wave (`done`) or alert (`help`) on demand, from your own scripts |
 | `tools/critter_run.py` | Runs any command: working dots while it runs, then green eyes or an alert |
+| `tools/critter_scad.py` | Renders OpenSCAD models (files, formats, `-D` values, Customizer parameter sets): working dots, then green eyes or an alert |
+| `tools/critter_watch.py` | Watches folders and waves when an export (STL, 3MF, G-code, ...) has been written |
 | `tools/critter_mcp.py` | Claude Desktop tools `wave` / `alert` (tiny MCP server) so chats can signal the critter |
 | `tools/install.py` | Installs a tagged version outside the repo, optionally with a start-with-Windows shortcut; checks the tag's signature first |
-| `tools/release.py` | Maintainer only: makes a signed release (signed tag, ZIP, signed `SHA256SUMS`) |
+| `tools/release.py` | Maintainer only: makes a signed release (signed tag, ZIP, signed `SHA256SUMS`); see `RELEASING.md` |
 | `.github/allowed_signers`, `.github/minisign.pub` | The maintainer's public keys for checking tags and release ZIPs (see **Verify your copy**) |
 | `diag/attention_diag.pyw` | Diagnostic recorder used to find out how Claude signals attention |
 | `diag/notif_probe.py` | Read-only probe of the Windows notification store |
 | `diag/check.py` | Quick check: compiles every program file, checks only the standard library is used, lists critters, renders the preview |
 | `diag/test_security.py` | Tests for the v3.2 security fixes (runs in a temporary folder, doesn't touch your critter) |
+| `diag/test_instance.py` | Tests that only one critter runs at a time (temporary folder, doesn't touch your critter) |
+| `diag/test_scad.py` | Tests for `critter_scad.py` and `critter_watch.py` with a fake OpenSCAD (temporary folder, doesn't touch your critter) |
 | `LICENSE`, `COMMERCIAL.md` | PolyForm Noncommercial License 1.0.0; commercial licensing |
 | `CONTRIBUTING.md`, `CLA.md` | How to contribute; the Contributor License Agreement |
+| `CHANGELOG.md` | What changed in each version, and what's coming in the next one |
 | `SECURITY.md` | How to report a vulnerability or a fake copy, privately |
+| `RELEASING.md` | How releases are made and signed, and how to rebuild a release ZIP from its signed tag |
 | `PRIVACY.md` | Everything the critter reads, watches, writes, starts and connects to |
-| `CLAUDE.md` | Notes for Claude Code when it works on this project |
 
 ## Versions
 
 | Tag | Change |
 |---|---|
+| v3.3 | **OpenSCAD:** `tools/critter_scad.py` renders models (several files, formats, Customizer parameter sets) with working dots, then green eyes, or an alert with OpenSCAD's first error; `tools/critter_watch.py` waves when an exported file has been written. Only one critter runs at a time. `critter_run` finds programs only on `PATH` on Windows and quotes batch files more safely |
 | v3.2 | Security hardening: `~/.desk-critter` is private to you (it holds project names and Claude's messages); `desk_critter.log` rotates at 256 kB; notification databases are always opened read-only, even with `#` or `%` in the path; a double-click only starts the Start-menu app named exactly "Claude"; `critter_run` refuses risky arguments to batch files; README notes on Full Disk Access and the install folder. **Signed releases**: tags and release ZIPs are signed, `tools/install.py` refuses unsigned or foreign-signed tags (`--allow-unsigned` for older ones), `tools/release.py` for the maintainer; README **Verify your copy**, `SECURITY.md`, `PRIVACY.md`. The log no longer records other programs' window titles; `diag/check.py` also checks the main program files and that only the standard library is used |
 | v3.1 | Right-click → **About Desk Critter…** (version, installed tag, critter, Python / Tk, folder, copyright, licence), **Check for updates…**, **Mute sounds**; the tests are grouped in a **Test ▸** submenu |
 | v3.0 | Published as **Desk_Critter**: renamed from an earlier private project, general-purpose events, PolyForm Noncommercial licence |
@@ -641,6 +752,8 @@ With `DEBUG_LOG = True` events are written to `desk_critter.log` (git-ignored).
 | v1.5 | Remembers where you dragged it |
 | v1.4 | Alerts on Claude's Windows notifications |
 | v1.3 | Attention alert on taskbar flash (bounce, colour, chime) |
+
+Full details for each version, and the changes waiting for the next release: [CHANGELOG.md](CHANGELOG.md).
 
 Versions before v3.0 were developed in a private repository and are listed for the record; their tags are
 not in this repository. 1.0–1.2 (not committed): baseline, front legs wave in front of the body,

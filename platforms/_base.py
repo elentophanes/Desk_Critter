@@ -11,6 +11,10 @@ The contract (what desk_critter.pyw calls):
     NAME                      short name for the log
     MENU_EVENTS               tk events that open the right-click menu
     init(log_func)            give the platform code the core's log function
+    lock_file(f)              lock an open file until this program ends, without waiting; raises
+                              OSError if another program has it
+    single_instance(path)     make sure only one critter runs (uses lock_file): returns something to
+                              keep until the program ends, or None if a critter is already running
     dpi_scale()               call BEFORE creating the tk window; returns the DPI factor
     style_window(root)        make the window borderless, on top and see-through;
                               returns the background colour the canvas must use
@@ -29,6 +33,10 @@ The contract (what desk_critter.pyw calls):
 
 __author__ = "Elentophanes"
 __project_id__ = "6075ff8b1744"
+import errno
+import os
+import time
+
 TRANSPARENT = "#ff00fe"   # on Windows this exact colour becomes see-through
 NAME = "generic"
 MENU_EVENTS = ("<Button-3>",)
@@ -49,6 +57,40 @@ def sqlite_ro_uri(path):
     or '%' in it (e.g. in a user name) cannot cut off '?mode=ro' and open the file read-write."""
     from urllib.request import pathname2url
     return "file:" + pathname2url(path) + "?mode=ro"
+
+
+def lock_file(f):
+    import fcntl                         # macOS, Linux
+    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def single_instance(path, wait=2.0, lock=None):
+    """Lock the file at path for as long as this program runs. The system releases the lock when the
+    program ends, also after a crash, so a file left behind never blocks the next start.
+    Tries for `wait` seconds, in case the previous critter is just closing. If locking doesn't work
+    here at all, returns True: rather two critters than none."""
+    lock = lock or lock_file
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True, mode=0o700)
+        f = open(path, "a+b")
+    except OSError as e:
+        log(f"can't check for another critter: {e}")
+        return True
+    end = time.monotonic() + wait
+    while True:
+        try:
+            f.seek(0)
+            lock(f)
+            return f
+        except OSError as e:
+            if e.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                f.close()
+                log(f"can't check for another critter: {e}")
+                return True
+            if time.monotonic() >= end:
+                f.close()
+                return None
+            time.sleep(0.2)
 
 
 def dpi_scale():

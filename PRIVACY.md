@@ -1,7 +1,7 @@
 # What Desk Critter accesses
 
 Everything Desk Critter reads, writes, watches, starts and connects to, so you can check it yourself.
-This describes v3.2. All of it runs as your own user account: Desk Critter never needs administrator
+This describes v3.3. All of it runs as your own user account: Desk Critter never needs administrator
 rights, installs no service and doesn't touch the Windows registry.
 
 **In short:** it sends nothing anywhere. It has no telemetry, analytics or crash reports. It only
@@ -55,9 +55,12 @@ when installed with `tools\install.py`.
 | `<program folder>\INSTALLED_VERSION.txt` | Read | The installed tag, written by `tools\install.py` |
 | `<program folder>\critters\` | Read | The critters' code and sounds |
 | `~\.desk-critter\events.log` (`%USERPROFILE%\.desk-critter\events.log` on Windows) | The critter reads it; the hook and tools append to it. On macOS and Linux the `.desk-critter` folder is made readable by you only; on Windows it's inside your user profile, which other standard users can't read. | One line per event: time, kind (`help`, `done`, `busy`, `tick`, `end`), Claude Code session ID, and text of up to 300 characters, e.g. `MyProject \| Claude Code finished` or `MyProject \| used Bash`. Started afresh when it passes 64 KB. |
+| `~\.desk-critter\critter.lock` | Created and locked while the critter runs, so a second one doesn't start. The system releases the lock when the critter ends. | Empty |
 | The notification database (above) | Read only (opened with a read-only URI that stays read-only whatever characters the path contains) | Not changed |
 
-No other files are read or written.
+The critter itself reads or writes no other files. The OpenSCAD tools you run yourself, `tools/critter_scad.py`
+and `tools/critter_watch.py`, also read, list or write the files and folders you name; see
+[What changes on your computer](#what-changes-on-your-computer-and-only-when-you-ask).
 
 ### The log file
 
@@ -92,8 +95,10 @@ new log starts, so the two together never grow beyond about half a megabyte. To 
 | `py tools\install.py --startup` | Also creates a **Desk Critter** shortcut in your Startup folder, so the critter starts each time you sign in. Remove it via `Win+R`, `shell:startup`. |
 | Claude Code hooks (you add them to `~\.claude\settings.json`) | Claude Code runs `critter_hook.py` on each turn start, tool call, notification, turn end and session end. It receives Claude Code's event details on standard input and uses only the event name, the session ID, the project folder name (not the full path), the message and the tool name, to write one line to the events file. It prints nothing and always exits successfully, so it can't block Claude Code. |
 | Claude Desktop tool (you add `tools/critter_mcp.py` to `claude_desktop_config.json`) | Claude Desktop runs it and talks to it over standard input and output only. Its two tools, `wave` and `alert`, write one line to the events file. |
-| `py tools\critter_run.py <command>` | Runs the command **you** give it and writes start and end events. A `.bat`/`.cmd` file runs through `cmd.exe`; arguments containing characters `cmd.exe` would act on (`& \| < > ^ % ! "`) are refused. |
+| `py tools\critter_run.py <command>` | Runs the command **you** give it and writes start and end events. A program named without a path is looked up on your PATH only, never in the current folder. A `.bat`/`.cmd` file runs through `cmd.exe`, with its path and any argument containing spaces or brackets quoted; arguments containing characters `cmd.exe` would act on (`& \| < > ^ % ! "`), and batch-file paths containing `%` or `!`, are refused. |
 | `py tools\critter_event.py done` / `help` | Writes one line to the events file |
+| `py tools\critter_scad.py <files>` | Runs **your** OpenSCAD (from `--openscad`, the `OPENSCAD` environment variable, your PATH (never the current folder) or the usual install folders) once per file, format and parameter set, writing the output files you asked for (next to each `.scad`, or at `-o`, whose folder it creates). Reads the Customizer parameter file you name with `--sets` to list its set names. Your `-D` values and anything after `--` are passed to OpenSCAD unchanged, as separate arguments (no shell is involved). Reads OpenSCAD's messages to count `ERROR:` / `WARNING:` lines and to find the first error. On Windows, Ctrl+C runs `taskkill.exe` to stop the OpenSCAD it started. Writes start and end events, with output file names and, if a render fails, the text of that first error (which can include text from your model, such as an `assert` message). |
+| `py tools\critter_watch.py <folders>` | Lists the folders you name (with `-r` also the folders inside, except hidden ones) about once a second, looking only at the **names, sizes and times** of the file types you chose. It never opens, changes or deletes those files. Writes an event when one has been written. Runs until you stop it. |
 
 ## The events file and other programs
 

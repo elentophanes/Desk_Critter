@@ -145,8 +145,41 @@ finally:
     critter_run.shutil.which, critter_run.subprocess.Popen, critter_run.os.name = real_which, real_popen, real_osname
 check("batch file with '&' refused, nothing launched", code_bad == 2 and n_bad == 0)
 check("batch file with normal args still runs via cmd", code_ok == 0 and len(launched) == 1
-      and launched[0][1].get("shell") is True and launched[0][0][0] == r"C:\tools\build.bat release --fast",
+      and launched[0][1].get("shell") is True and launched[0][0][0] == r'"C:\tools\build.bat" release --fast',
       launched)
+check("brackets and spaces in batch arguments are quoted",
+      critter_run.batch_command_line(r"C:\Program Files (x86)\b.bat", ["x)calc", "part (2).stl", "a(b"])
+      == r'"C:\Program Files (x86)\b.bat" "x)calc" "part (2).stl" "a(b"')
+launched.clear()
+critter_run.shutil.which = lambda c: r"C:\%TEMP%\build.bat"
+critter_run.subprocess.Popen = lambda *a, **k: launched.append((a, k)) or FakeProc()
+critter_run.os.name = "nt"
+try:
+    err = io.StringIO(); sys.stderr, saved = err, sys.stderr
+    code_pct = critter_run.main(["build", "release"])
+finally:
+    sys.stderr = saved
+    critter_run.shutil.which, critter_run.subprocess.Popen, critter_run.os.name = real_which, real_popen, real_osname
+check("batch file whose path has '%' refused, nothing launched", code_pct == 2 and not launched)
+
+if os.name == "nt":                                   # the current-folder lookup only exists on Windows
+    planted = os.path.join(home, "project")
+    os.makedirs(planted, exist_ok=True)
+    open(os.path.join(planted, "git.bat"), "w").write("@echo planted\r\n")
+    saved_cwd, saved_var = os.getcwd(), os.environ.pop(critter_run.NO_CWD, None)
+    os.chdir(planted)
+    try:
+        found = critter_run.find_program("git")
+        explicit = critter_run.find_program(r".\git.bat")
+        var_after = os.environ.get(critter_run.NO_CWD)
+    finally:
+        os.chdir(saved_cwd)
+        if saved_var is not None:
+            os.environ[critter_run.NO_CWD] = saved_var
+    check("a git.bat in the current folder is not picked for 'git'",
+          not found or os.path.dirname(os.path.abspath(found)).lower() != planted.lower(), found)
+    check("an explicit .\\git.bat path still works", bool(explicit) and explicit.lower().endswith("git.bat"), explicit)
+    check("the lookup leaves the environment as it was", var_after is None, var_after)
 r = subprocess.run([sys.executable, os.path.join(REPO, "tools", "critter_run.py"), "--name", "T", *TRUE],
                    capture_output=True, env=env, text=True)
 check("critter_run real command -> exit 0, done event", r.returncode == 0 and
@@ -161,7 +194,7 @@ sys.modules["tkinter"] = tkstub
 loader = importlib.machinery.SourceFileLoader("desk_critter", os.path.join(REPO, "desk_critter.pyw"))
 spec = importlib.util.spec_from_loader("desk_critter", loader)
 dc = importlib.util.module_from_spec(spec); loader.exec_module(dc)
-check("VERSION is 3.2", dc.VERSION == "3.2")
+check("VERSION is 3.3", dc.VERSION == "3.3")
 dc.LOG_PATH = os.path.join(tmp, "desk_critter.log")
 dc.LOG_MAX_BYTES = 1000
 for i in range(100):

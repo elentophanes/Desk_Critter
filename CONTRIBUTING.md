@@ -24,6 +24,15 @@ can be merged, you'll be asked to sign the
 4. Test on Windows before submitting, and describe what you tested in the PR.
 5. Add the license header (see below) to any new source file.
 
+## How your pull request reaches a release
+
+Development happens in a private repository, and each version is published here as one release pull request,
+signed as described in [RELEASING.md](RELEASING.md). That's why the history here shows one commit per release
+rather than day-to-day work.
+
+Pull requests here are very welcome. Once your CLA is signed, your change is merged here and carried into the next
+release, and you're credited as co-author of that release commit.
+
 ## Development notes
 
 - **Python standard library only**: no pip packages, so the critter keeps running on a plain Python install.
