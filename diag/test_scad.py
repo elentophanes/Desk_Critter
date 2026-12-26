@@ -20,6 +20,9 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
+import time
+import types
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 tmp = tempfile.mkdtemp(prefix="critter_scad_test_")
@@ -338,13 +341,80 @@ del cur[os.path.join(w, "gone.stl")]
 check("file removed before settling: nothing", watcher.step(dict(cur), 112) == [])
 
 events()
-critter_watch.report([(os.path.join(w, "a.stl"), 1536)], "export", quiet=True)
+critter_watch.report([(os.path.join(w, "a.stl"), 1536)], "export")
 check("report one file: 'done' with size", events() == [("done", "export: a.stl (1.5 kB)")])
-critter_watch.report([(os.path.join(w, n), 9) for n in ("a.stl", "b.stl", "c.stl", "d.stl")], "export", quiet=True)
+critter_watch.report([(os.path.join(w, n), 9) for n in ("a.stl", "b.stl", "c.stl", "d.stl")], "export")
 check("report several: one 'done'", events() == [("done", "export: 4 files (a.stl, b.stl, c.stl, ...)")])
-critter_watch.report([(os.path.join(w, "a.stl"), 0), (os.path.join(w, "b.stl"), 9)], "export", quiet=True)
+critter_watch.report([(os.path.join(w, "a.stl"), 0), (os.path.join(w, "b.stl"), 9)], "export")
 ev = events()
 check("empty file: alert", ev and ev[0] == ("help", "export: a.stl is empty"), ev)
+
+
+# Selected text in a Windows console stops a program at its next print. The watching and the signals must go on.
+class Window:
+    """Stands in for the console: while frozen, whoever prints has to wait."""
+
+    def __init__(self):
+        self.text, self.thawed = "", threading.Event()
+        self.thawed.set()
+
+    def write(self, text):
+        self.thawed.wait(30)
+        self.text += text
+
+    def flush(self):
+        pass
+
+
+def until(condition, seconds=3):
+    end = time.monotonic() + seconds
+    while not condition() and time.monotonic() < end:
+        time.sleep(0.02)
+    return bool(condition())
+
+
+def export(name):
+    """Write a file; returns whether the critter was told."""
+    with open(os.path.join(frozen, name), "w") as f:
+        f.write("solid")
+    return until(lambda: told.extend(events()) or ("done", f"export: {name} (5 B)") in told)
+
+
+def sleep(seconds):
+    if stop.is_set():
+        raise KeyboardInterrupt                          # Ctrl+C
+    time.sleep(seconds)
+
+
+frozen = os.path.join(tmp, "frozen")
+os.makedirs(frozen)
+events()
+window, stop, told, code = Window(), threading.Event(), [], []
+critter_watch.time = types.SimpleNamespace(sleep=sleep, monotonic=time.monotonic, strftime=time.strftime)
+real_stdout, sys.stdout = sys.stdout, window
+try:
+    running = threading.Thread(target=lambda: code.append(critter_watch.main([frozen, "--settle", "0.05", "--interval", "0.05"])), daemon=True)
+    running.start()
+    ready = until(lambda: "watching" in window.text)
+    normal = export("before.stl") and until(lambda: "before.stl" in window.text)
+    window.thawed.clear()                                # you select some text
+    during = [export("one.stl"), export("two.stl")]
+    nothing_shown = "one.stl" not in window.text
+    stop.set()
+    running.join(5)
+    stopped = code == [0]
+    window.thawed.set()                                  # you press Esc
+    afterwards = until(lambda: "stopped" in window.text)
+    running.join(5)
+finally:
+    window.thawed.set()
+    sys.stdout = real_stdout
+    critter_watch.time = time
+check("watching in a window: shown and told", ready and normal, (window.text, told))
+check("text selected in the window: the critter is still told", during == [True, True], (during, told))
+check("    Ctrl+C still stops it", stopped, code)
+places = [window.text.find(word) for word in ("before.stl", "one.stl", "two.stl", "stopped")]
+check("    the lines appear afterwards, in order", nothing_shown and afterwards and -1 not in places and places == sorted(places), window.text)
 
 shutil.rmtree(tmp, ignore_errors=True)
 print(f"\n{sum(results)} of {len(results)} checks passed")

@@ -18,9 +18,10 @@ Before copying anything, the tag's signature is checked against the key in .gith
 --allow-unsigned. Tags from v3.2 on are signed; older ones are not. This needs ssh-keygen, which
 comes with Windows 10/11 (OpenSSH Client) and macOS.
 
-Only program files are copied (desk_critter.pyw, critter_signals.py, critter_panel.py, critter_hook.py, critters/,
+The files come only from the Git clone this script is in, never from the internet or another repository.
+Only program files are copied (desk_critter.pyw, critter_signals.py, critter_panel.py, critter_sources.py, critter_hook.py, critters/,
 platforms/, README.md, LICENSE, tools/critter_event.py, tools/critter_mcp.py, tools/critter_run.py,
-tools/critter_scad.py, tools/critter_watch.py),
+tools/critter_printer.py, tools/critter_scad.py, tools/critter_setup.py, tools/critter_watch.py),
 exactly as they are in the tag. Existing files are overwritten; nothing is ever deleted, so the
 settings file and log in the destination are kept. Quit the critter before installing, start it after.
 """
@@ -36,13 +37,31 @@ import sys
 import zipfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROGRAM = ["desk_critter.pyw", "critter_signals.py", "critter_panel.py", "critter_hook.py", "critters", "platforms",
+PROGRAM = ["desk_critter.pyw", "critter_signals.py", "critter_panel.py", "critter_sources.py", "critter_hook.py", "critters", "platforms",
            "README.md", "LICENSE",
            "tools/critter_event.py", "tools/critter_mcp.py", "tools/critter_run.py",
-           "tools/critter_scad.py", "tools/critter_watch.py"]
+           "tools/critter_printer.py", "tools/critter_scad.py", "tools/critter_setup.py", "tools/critter_watch.py"]
 DEFAULT_DEST = os.path.join(os.path.expanduser("~"), "Tools", "Desk_Critter")
 ALLOWED_SIGNERS = os.path.join(REPO, ".github", "allowed_signers")      # the maintainer's public signing key
 SHORTCUT_NAME = "Desk Critter.lnk"
+# Settings that would point Git to another repository (see: git rev-parse --local-env-vars)
+ELSEWHERE = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE")
+
+
+def own_repo():
+    """The environment for Git that keeps it in REPO: no settings that point elsewhere, no searching in the folders above."""
+    env = {k: v for k, v in os.environ.items() if k.upper() not in ELSEWHERE}
+    env["GIT_CEILING_DIRECTORIES"] = os.path.dirname(REPO)
+    return env
+
+
+def git(*args, binary=False):
+    r = subprocess.run(["git", "-C", REPO, *args], text=not binary, capture_output=True, env=own_repo())
+    if r.returncode:
+        err = r.stderr if not binary else r.stderr.decode(errors="replace")
+        sys.exit(f"git {' '.join(args)} failed:\n{err}")
+    return r.stdout
 
 
 def verify_tag(tag):
@@ -59,7 +78,7 @@ def verify_tag(tag):
                         "-c", "gpg.ssh.allowedSignersFile=" + ALLOWED_SIGNERS.replace("\\", "/"),
                         "-c", "gpg.minTrustLevel=fully",
                         "-c", "gpg.ssh.program=ssh-keygen",
-                        "verify-tag", tag], text=True, capture_output=True)
+                        "verify-tag", tag], capture_output=True, text=True, env=own_repo())
     out = (r.stderr + r.stdout).strip()
     if r.returncode == 0:
         return True, out
@@ -74,14 +93,6 @@ def verify_tag(tag):
     if "no signature found" in out or "cannot verify a non-tag object" in out:
         return False, f"{tag} is not signed."
     return False, out or f"git verify-tag {tag} failed"
-
-
-def git(*args, binary=False):
-    r = subprocess.run(["git", "-C", REPO, *args], text=not binary, capture_output=True)
-    if r.returncode:
-        err = r.stderr if not binary else r.stderr.decode(errors="replace")
-        sys.exit(f"git {' '.join(args)} failed:\n{err}")
-    return r.stdout
 
 
 def version_key(tag):
@@ -119,6 +130,9 @@ def main():
                     help="install even if the tag is unsigned or its signature can't be checked (older tags)")
     args = ap.parse_args()
 
+    if not os.path.exists(os.path.join(REPO, ".git")):
+        sys.exit(f"{REPO} is not a Git clone, so there is no version to install from.\n"
+                 "Clone https://github.com/elentophanes/Desk_Critter and run this script from there.")
     tags = sorted(git("tag", "--list", "v*").split(), key=version_key)
     tag = args.tag or (tags[-1] if tags else sys.exit("no version tags found"))
     if tag not in tags:

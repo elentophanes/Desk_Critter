@@ -67,7 +67,7 @@ def serve(inp=sys.stdin.buffer, out=sys.stdout.buffer):
             msg = json.loads(raw.decode("utf-8"))
             reply = handle(msg) if isinstance(msg, dict) else \
                 {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "batches not supported"}}
-        except ValueError:
+        except (ValueError, RecursionError):              # not JSON, or nested absurdly deep
             reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}
         if reply is not None:
             out.write(json.dumps(reply).encode("utf-8") + b"\n")
@@ -76,7 +76,9 @@ def serve(inp=sys.stdin.buffer, out=sys.stdout.buffer):
 
 def handle(msg):
     """Answer one JSON-RPC message. Returns the reply dict, or None for notifications."""
-    method, msg_id, params = msg.get("method"), msg.get("id"), msg.get("params") or {}
+    method, msg_id, params = msg.get("method"), msg.get("id"), msg.get("params")
+    if not isinstance(params, dict):
+        params = {}
     if msg_id is None:                                   # a notification (e.g. "initialized")
         return None
 
@@ -95,7 +97,7 @@ def handle(msg):
         return ok({"tools": TOOLS})
     if method == "tools/call":
         name = params.get("name")
-        if name not in KIND:
+        if not isinstance(name, str) or name not in KIND:
             return {"jsonrpc": "2.0", "id": msg_id,
                     "error": {"code": -32602, "message": f"unknown tool: {name}"}}
         try:

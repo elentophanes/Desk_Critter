@@ -248,6 +248,36 @@ leftover = "\n".join(f"{os.path.relpath(os.path.join(d, n), REPO)}: {l.strip()}"
 check("no raw 'file:' + path URIs left (except notif_probe with pathname2url)",
       all("pathname2url" in l for l in leftover.splitlines()), leftover)
 
+# ---- 7. PRIVACY.md: is everything on it? ----------------------------------------------
+import ast
+privacy = open(os.path.join(REPO, "PRIVACY.md"), encoding="utf-8").read()
+code = {}
+for folder in ("", "critters", "platforms", "tools", "diag"):
+    for n in sorted(os.listdir(os.path.join(REPO, folder))):
+        if n.endswith((".py", ".pyw")) and not n.startswith("test_"):
+            code[f"{folder}/{n}".lstrip("/")] = open(os.path.join(REPO, folder, n), encoding="utf-8").read()
+scripts = [n for n in code if n.startswith(("tools/", "diag/")) or n == "critter_hook.py"]
+missing = [n for n in scripts if n not in privacy and n.replace("/", "\\") not in privacy]
+check("PRIVACY.md names every script you can run", len(scripts) > 15 and not missing, missing)
+
+uses, names, programs = {}, set(), set()
+for n, text in code.items():
+    for node in ast.walk(ast.parse(text)):
+        for name in ([a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""] if isinstance(node, ast.ImportFrom) else []):
+            uses.setdefault(name.split(".")[0], set()).add(n)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and re.fullmatch(r"[.]?[A-Za-z_.]+[.](log|lock|json|new|svg|txt|db)|[.](new|1)", node.value):
+            names.add(node.value)
+        if isinstance(node, ast.Call) and ast.unparse(node.func) in ("subprocess.run", "subprocess.Popen") and node.args:
+            first_word = node.args[0].elts[0] if isinstance(node.args[0], ast.List) and node.args[0].elts else None
+            if isinstance(first_word, ast.Constant):
+                programs.add(first_word.value)
+network = set().union(*(uses.get(m, set()) for m in ("socket", "urllib", "http", "ssl", "webbrowser", "ftplib", "smtplib", "asyncio", "socketserver", "xmlrpc")))
+check("only these files use the network or addresses", network == {"desk_critter.pyw", "platforms/_base.py", "tools/critter_printer.py", "diag/notif_probe.py"}, network)
+missing = sorted(n for n in names if n not in privacy)
+check("PRIVACY.md names every file the code names", len(names) >= 8 and not missing, (missing, sorted(names)))
+missing = sorted(n for n in programs if f"`{n}" not in privacy and n != "powershell")
+check("PRIVACY.md names every program the code starts", {"git", "afplay", "powershell"} <= programs and "powershell" in privacy and not missing, (missing, programs))
+
 shutil.rmtree(tmp, ignore_errors=True)          # only the temporary folder this test made
 print(f"\n{sum(ok for _, ok in results)}/{len(results)} passed")
 sys.exit(0 if all(ok for _, ok in results) else 1)

@@ -24,6 +24,8 @@ Each sound is one small function below: change its numbers and run again.
     spider_boing       alert (option)    cartoon spring "boing"
     spider_done        done              three soft taps
     cat_done           done              a short purr
+    printer            alert             stepper motors singing "da-da-daaah", downwards
+    printer_done       done              the same motors, three quick notes upwards
 
 Your own recordings are safe: the script only overwrites a .wav that is still exactly as it
 made it (it keeps fingerprints in tools/generated_sounds.json). A file you replaced or edited is
@@ -257,6 +259,20 @@ def cat_done():
     return out
 
 
+# ---------------- 3D printer ----------------
+def motor(seconds, freq):
+    """A stepper motor driven at an audible speed: buzzy, with hard edges."""
+    return tone(seconds, freq, (1.0, 0.6, 0.45, 0.3, 0.2, 0.1), release=0.02, attack=0.004)
+
+
+def printer():
+    return motor(0.13, 440) + silence(0.05) + motor(0.13, 440) + silence(0.05) + motor(0.42, 311)
+
+
+def printer_done():
+    return motor(0.08, 392) + silence(0.02) + motor(0.08, 523) + silence(0.02) + motor(0.18, 659)
+
+
 # ---------------- name -> (function, loudness 0..1) ----------------
 SOUNDS = {
     "owl": (owl, 0.8),
@@ -269,6 +285,8 @@ SOUNDS = {
     "spider_boing": (spider_boing, 0.7),
     "spider_done": (spider_done, 0.5),
     "cat_done": (cat_done, 0.7),
+    "printer": (printer, 0.5),
+    "printer_done": (printer_done, 0.35),
 }
 
 

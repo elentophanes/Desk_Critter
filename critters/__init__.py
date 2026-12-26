@@ -30,6 +30,10 @@ Frame fields (f):
     f.hover   True while the mouse is over the critter
     f.busy    True while a Claude Code session is working (the core already draws the
               "working" dots above every critter; use this only for extra effects)
+    f.job     what the 3D printer is making, or None: f.job.grown (0..1) and f.job.doing ("heating", "printing" or "").
+              It can be missing: use getattr(f, "job", None)
+    f.bed_hot     True while the bed of the 3D printer is hot, also without a print. Also with getattr
+    f.bed_moves   how the 3D printer critter prints: True if its bed goes down, False if its head goes up. Also with getattr
 """
 
 __author__ = "Elentophanes"

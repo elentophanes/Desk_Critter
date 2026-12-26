@@ -94,7 +94,7 @@ sys.modules["tkinter"] = tk
 loader = importlib.machinery.SourceFileLoader("desk_critter", os.path.join(REPO, "desk_critter.pyw"))
 dc = importlib.util.module_from_spec(importlib.util.spec_from_loader("desk_critter", loader))
 loader.exec_module(dc)
-from critters._painter import ALERT_EYE, DOTS, DOT_IDLE, Painter, working_dots      # noqa: E402
+from critters._painter import ALERT_EYE, DONE_EYE, DOTS, DOT_IDLE, Painter, mix, working_dots      # noqa: E402
 
 tmp = tempfile.mkdtemp(prefix="critter_core_test_")
 dc.DEBUG_LOG = False
@@ -374,12 +374,111 @@ check("Test > Working", state(c) == " working")
 run(c)
 check("and it ends after 8 seconds", state(c) == "")
 
+# ---------- sources ----------
+class FakeWatcher:
+    def __init__(self, arguments, log):
+        self.arguments, self.on, self.answer, self.did = arguments, False, None, []
+
+    def stop(self, now):
+        self.on = False
+        self.did.append("stop")
+
+    def start(self, now):
+        self.on = True
+        self.did.append("start")
+
+    def poll(self, now):
+        answer, self.answer = self.answer, None
+        return answer
+
+
+real_watcher, dc.critter_sources.Watcher = dc.critter_sources.Watcher, FakeWatcher
+boxes, folders = [], []
+tk.messagebox = types.SimpleNamespace(showinfo=lambda title, text, parent: boxes.append((title, text)))
+tk.filedialog = types.SimpleNamespace(askdirectory=lambda **k: folders.pop())
+
+
+def choose(c, key, on):
+    """Click on it in the menu (tk changes the tick, then calls us)."""
+    c.source_vars[key].set(on)
+    c.toggle_source(key)
+
+
+def ticks(c):
+    return {key: var.get() for key, var in c.source_vars.items()}
+
+
+c = critter()
+check("at first only Claude is on, and nothing is started", ticks(c) == {"claude": True, "printer": False, "exports": False}
+      and not any(w.did for w in c.watchers.values()), ticks(c))
+choose(c, "printer", True)
+check("Sources > 3D printer starts its watcher", c.watchers["printer"].on and c.watchers["printer"].arguments()[1:] == ["--child"])
+check("the next critter starts it by itself", critter().watchers["printer"].did == ["start"])
+c.watchers["printer"].answer = "setup"
+run(c, 2)
+check("not set up: a window says what to do, and the tick goes away", len(boxes) == 1 and "critter_setup.py" in boxes[0][1]
+      and not ticks(c)["printer"] and state(c) == "", (boxes, ticks(c), state(c)))
+check("that is remembered too", critter().watchers["printer"].did == [])
+choose(c, "printer", True)
+run(c, 60)
+c.watchers["printer"].answer = "failed"
+run(c, 2)
+check("it gives up later, when you aren't looking: an alert instead", state(c) == "alert" and len(boxes) == 1 and not ticks(c)["printer"], state(c))
+c.signals.seen()
+choose(c, "printer", True)
+tell(c, ("busy", "printer"))
+c.on_event("tick", "printer", cs.BED_HOT)
+run(c)
+hot = c.signals.hot_at is not None
+choose(c, "printer", False)
+check("(the bed was hot)", hot)
+check("taking the tick away stops it, and empties the window", c.watchers["printer"].did[-1] == "stop" and c.signals.job is None and c.signals.hot_at is None)
+tell(c, ("end", "printer"))
+
+folders[:] = [""]
+choose(c, "exports", True)
+check("exports: it asks for a folder, and without one it stays off", not ticks(c)["exports"] and c.watchers["exports"].did == [])
+folders[:] = [os.path.join(tmp, "parts")]
+choose(c, "exports", True)
+check("with one it starts there", ticks(c)["exports"] and c.watchers["exports"].arguments()[1] == os.path.join(tmp, "parts"))
+c.stop_sources()
+check("quitting stops them all", not any(w.on for w in c.watchers.values()))
+check("but they are on again next time", critter().watchers["exports"].on)
+choose(c, "exports", False)
+
+tell(c, ("busy", CODE), ("done", "claude-chat"), ("done", "run-1"))
+choose(c, "claude", False)
+run(c)
+check("Claude off: its signals go, the scripts' stay", state(c) == "done" and [s.source for s in c.signals.unseen()] == ["scripts"], state(c))
+c.look()
+tell(c, ("help", CODE))
+c.on_notification("Claude needs your input")
+c.flash_pending.set()
+run(c)
+check("and nothing from Claude comes in", state(c) == "", state(c))
+check("also not after a restart", not critter().signals.follows("claude"))
+choose(c, "claude", True)
+tell(c, ("help", CODE))
+check("on again: it does", state(c) == "alert")
+dc.critter_sources.Watcher = real_watcher
+
 # ---------- dots ----------
 BLUE, PURPLE = DOTS[0][1], DOTS[1][1]
 check("nothing working: no dots at all", dots([]) == [])
 check("Claude working: its dot on the left, the other places small and grey",
       [d[0] for d in dots(["claude"])] == [BLUE, DOT_IDLE, DOT_IDLE] and dots(["claude"])[0][1] > dots(["claude"])[1][1])
 check("scripts working: the middle one", [d[0] for d in dots(["scripts"])] == [DOT_IDLE, PURPLE, DOT_IDLE])
+check("printer working: the right one", [d[0] for d in dots(["printer"])] == [DOT_IDLE, DOT_IDLE, DOTS[2][1]])
+class Shapes(Drawing):
+    def __init__(self):
+        super().__init__()
+        self.polys = []
+
+    def _poly(self, pts, colour):
+        self.polys.append((colour, pts))
+
+
+check("every source has a dot, in the same order", [name for name, _c in DOTS] == list(cs.LABELS))
 check("both", [d[0] for d in dots(["claude", "scripts"])] == [BLUE, PURPLE, DOT_IDLE])
 tops = []
 for i in range(110):
@@ -399,6 +498,154 @@ check("no dots while it bounces", drawn == [])
 run(c, cs.BOUNCE_SECONDS)
 check("they return once the alert is calm", drawn and drawn[-1] == ["claude", "scripts"])
 dc.working_dots = working_dots
+
+# ---------- the 3D printer critter ----------
+printer = dc.critters.discover()["printer"]
+PURPLE_PRINT = printer.COLOURS["normal"]["print"]
+stripes = []
+
+
+def plates(hot, **job):
+    """The colours of the bed during three seconds."""
+    seen = set()
+    for i in range(90):
+        p = Shapes()
+        p.rrect = lambda x1, y1, x2, y2, r, colour: seen.add(colour) if x1 == 308 else None
+        printer.draw(p, types.SimpleNamespace(t=i / 30, wave=0, blink=False, alert=False, done=False, hover=False, bed_hot=hot,
+                                              job=types.SimpleNamespace(grown=.5, **job) if job else None), printer.COLOURS["normal"])
+    return seen
+
+
+def places(grown, bed_moves, doing="printing", t=0.0):
+    """The y of the bed, the figure's top and the head's tip."""
+    p, rects = Shapes(), []
+    p.rrect = lambda x1, y1, x2, y2, r, colour: rects.append((x1, y1, colour))
+    job = types.SimpleNamespace(grown=grown, doing=doing) if grown is not None else None
+    f = types.SimpleNamespace(t=t, wave=0, blink=False, alert=False, done=False, hover=False, job=job, bed_moves=bed_moves)
+    colours = printer.COLOURS["normal"]
+    printer.draw(p, f, colours)
+    ys = [y for colour, pts in p.polys if colour in (PURPLE_PRINT, mix(PURPLE_PRINT, "#000000", .1)) for _x, y in pts]
+    tips = [y for colour, pts in p.polys if colour == colours["light"] for _x, y in pts]
+    return round(next(y for x, y, _c in rects if x == 308), 1), round(min(ys), 1) if ys else None, round(max(tips), 1) if tips else None
+
+
+def greens(grown, done):
+    """(window, light): do they turn green? And how many green eyes."""
+    p, windows = Shapes(), []
+    p.rrect = lambda x1, y1, x2, y2, r, colour: windows.append(colour) if (x1, y1) == (300, 146) else None
+    job = types.SimpleNamespace(grown=grown, doing="", hot=True) if grown is not None else None
+    colours = printer.COLOURS["normal"]
+    printer.draw(p, types.SimpleNamespace(t=1.0, wave=0, blink=False, alert=False, done=done, hover=False, job=job), colours)
+    light = next(colour for x, colour, _y, _s in p.ovals if x == 382 - 226)
+    return windows != [colours["window"]], light != colours["light"], sum(colour == DONE_EYE for _x, colour, _y, _s in p.ovals)
+
+
+def printed(c):
+    """How many lines of the figure are drawn, and whether it is finished (it then has a face)."""
+    p = Shapes()
+    f = types.SimpleNamespace(t=0.0, wave=0, blink=False, alert=False, done=False, hover=False, job=c.signals.job)
+    printer.draw(p, f, printer.COLOURS["normal"])
+    stripes[:] = [pts for colour, pts in p.polys if colour in (PURPLE_PRINT, mix(PURPLE_PRINT, "#000000", .1))]
+    return len(stripes), any(colour == printer.COLOURS["normal"]["dark"] and size == 8 for _x, colour, _y, size in p.ovals)
+
+
+down, up = ([places(g, moves) for g in (0, .25, .5, .75, .99)] for moves in (True, False))
+check("bed moves: it goes down, and the head stays where it is", [d[0] for d in down] == sorted({d[0] for d in down}) and len({d[2] for d in down}) == 1, down)
+check("head moves: it goes up, and the bed stays where it is", [u[2] for u in up] == sorted((u[2] for u in up), reverse=True) and up[0][2] > up[-1][2]
+      and len({u[0] for u in up}) == 1, up)
+check("either way the head is just above the figure", all(0 <= top - tip <= 2 for _bed, top, tip in down[1:] + up[1:]), (down, up))
+check("finished, or nothing to print: both look the same", places(1, True, "") == places(1, False, "") and places(None, True) == places(None, False))
+
+
+def smooth(frames):
+    beds = [bed for bed, _top, _tip in frames]
+    return max(abs(a - b) for a, b in zip(beds, beds[1:])) <= 1.3 and beds in (sorted(beds), sorted(beds, reverse=True))
+
+
+def film(first, then, seconds=2):
+    """30 frames a second: one of how it was, then how it goes on."""
+    return [places(first, True, t=1.0)] + [places(then, True, t=1.0 + i / 30) for i in range(1, round(30 * seconds) + 1)]
+
+
+start, on, cancel = film(None, 0), film(.5, .6), film(.5, None)
+check("a print starts: the bed glides up to the head", smooth(start) and (start[0][0], start[-1][0]) == (printer.BED, printer.TOP), start)
+check("the head doesn't come down to meet it", len({tip for _bed, _top, tip in start[1:]}) == 1, start)
+check("it grows: the bed glides down, and nothing sticks up past the nozzle", smooth(on) and on[-1][0] > on[0][0]
+      and all(0 <= top - tip <= 2 for _bed, top, tip in on), on)
+first = places(.02, True)
+check("the first layer has only just begun: one whole line shows", first[0] - first[1] >= 3.8, first)
+check("also for less than a line", places(.51, True)[0] > places(.505, True)[0], (places(.505, True), places(.51, True)))
+check("cancelled: the bed glides down", smooth(cancel) and cancel[-1][0] == printer.BED, cancel)
+check("the bed pulses while it heats", len(plates(doing="heating", hot=False)) > 10 and len(plates(hot=True, doing="heating")) > 10)
+check("it stays orange while it is hot, and is grey when it isn't", plates(doing="printing", hot=True) == {printer.COLOURS["normal"]["hot"]}
+      and plates(doing="printing", hot=False) == {printer.COLOURS["normal"]["bed"]})
+check("also without a print", plates(hot=True) == {printer.COLOURS["normal"]["hot"]} and plates(hot=False) == {printer.COLOURS["normal"]["bed"]})
+check("the print has finished: green window, light and eyes", greens(1, True) == (True, True, 2), greens(1, True))
+for grown, when in ((None, "nothing printing"), (0, "heating"), (.99, "almost done")):
+    check(f"Claude finished, {when}: only the eyes are green", greens(grown, True) == (False, False, 2), greens(grown, True))
+check("nothing to tell: nothing green", greens(None, False) == greens(.5, False) == (False, False, 0))
+c = critter(name="printer")
+check("the bed moves unless you choose otherwise", c.bed_var.get() is True)
+c.bed_var.set(False)
+c.remember_bed()
+check("that is remembered", critter(name="printer").bed_var.get() is False)
+c.bed_var.set(True)
+c.remember_bed()
+c = critter(name="printer")
+run(c)
+check("no printer: an empty window", printed(c) == (0, False), printed(c))
+test = c.test_printing
+c.root.timers.clear()
+test()
+run(c)
+seen = [printed(c)]
+for ms, step in sorted(c.root.timers, key=lambda timer: timer[0]):
+    if 300 <= ms <= 15000:
+        step()
+        run(c)
+        seen.append(printed(c))
+heights = [lines for lines, _face in seen]
+check("Test > Printing: the figure grows from nothing to finished", heights[:2] == [0, 0] and heights == sorted(heights) and heights[-1] == printer.LINES
+      and len(set(heights)) == printer.LINES + 1, heights)
+gaps = [(scale, bob) for scale in (dc.SCALE * dpi / 100 for dpi in range(100, 301, 5)) for bob in range(-20, 1) for low, high in zip(stripes, stripes[1:])
+        if round((max(y for _x, y in high) + bob / 10) * scale) <= round((min(y for _x, y in low) + bob / 10) * scale)]
+check("no gaps between its lines, at any display scale and while it sways", len(stripes) == printer.LINES and not gaps, gaps)
+check("it gets its face only at the end", [face for _lines, face in seen].index(True) == len(seen) - 1, seen)
+check("and the critter waves", state(c) == "done", state(c))
+c.look()
+run(c)
+check("you have seen it: the window is empty again", printed(c) == (0, False), printed(c))
+c = critter(name="printer")
+tell(c, ("busy", "printer"))
+was = len(c.root.timers)
+c.test_printing()
+check("the test doesn't start during a real print", len(c.root.timers) == was)
+
+# ---------- the computer sleeps for three hours: the clock jumps between two frames ----------
+c = critter(name="printer")
+tell(c, ("busy", "printer"))
+c.on_event("tick", "printer", "20% layer 20 of 100, printing, bed hot")
+run(c, 1)
+before = printed(c)[0]
+clock.now += 3 * 3600
+run(c)
+check("asleep during a print: nothing is announced, and the old progress is gone", 0 < before < printer.LINES and state(c) == "" and sounds == []
+      and printed(c)[0] == 0 and c.signals.hot_at is None, (before, state(c), sounds, printed(c)))
+c.on_event("tick", "printer", "60% layer 60 of 100, printing, bed hot")
+run(c)
+check("    connected again: the dot and the progress are back, quietly", state(c) == " working" and printed(c)[0] > before and sounds == [], (state(c), printed(c), sounds))
+clock.now += 3 * 3600
+c.on_event("tick", "printer", "60% layer 60 of 100, printing")
+c.on_event("done", "printer", "Finished")
+run(c)
+check("    finished during the next sleep: the figure, green eyes, one quiet sound", state(c) == "done" and printed(c) == (printer.LINES, True) and sounds == ["done"],
+      (state(c), printed(c), sounds))
+c = critter(name="printer")
+tell(c, ("busy", "printer"), ("help", "printer"))
+clock.now += 3 * 3600
+run(c, 1)
+check("an alert from before the sleep is still there afterwards, calm and without a second sound", state(c) == "alert" and not c.bouncing and sounds == ["alert"],
+      (state(c), c.bouncing, sounds))
 
 # ---------- every critter ----------
 for name in dc.critters.discover(lambda text: None):

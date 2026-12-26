@@ -29,9 +29,10 @@ import threading
 import time
 
 from ._base import *                                   # noqa: F401,F403  (defaults)
-from ._base import log, sqlite_ro_uri
+from ._base import SecretStoreError, check_secret, log, secret_target, sqlite_ro_uri
 
 NAME = "macos"
+SECRET_STORE = "macOS Keychain"
 MENU_EVENTS = ("<Button-2>", "<Button-3>", "<Control-Button-1>")
 
 # ---------------- Settings you may want to tweak ----------------
@@ -121,6 +122,48 @@ def open_claude():
         return subprocess.run(["open", "-a", CLAUDE_APP_NAME], timeout=10, capture_output=True).returncode == 0
     except Exception:
         return False
+
+
+# ---------------- password store (Keychain) ----------------
+SECURITY = "/usr/bin/security"             # full path: never a program of the same name from somewhere else
+KEYCHAIN_NOT_FOUND = 44
+KEYCHAIN_ACCOUNT = "desk-critter"
+
+
+def _security(args, commands=None):
+    try:
+        return subprocess.run([SECURITY, *args], input=commands, stdin=None if commands else subprocess.DEVNULL,
+                              text=True, capture_output=True, timeout=60)      # macOS may ask you to unlock it
+    except (OSError, subprocess.SubprocessError) as e:
+        raise SecretStoreError(f"{SECRET_STORE} could not be used ({type(e).__name__})") from None
+
+
+def secret_save(name, text):
+    check_secret(text)
+    # Sent through standard input (-i): other programs can see a command's arguments. As hexadecimal (-X), so no
+    # character in it can be read as part of the command.
+    _security(["-i"], f"add-generic-password -U -a {KEYCHAIN_ACCOUNT} -s {secret_target(name)} "
+                      f"-X {text.encode('ascii').hex()}\n")
+    if secret_read(name) != text:          # -i doesn't reliably report a failed command
+        raise SecretStoreError(f"{SECRET_STORE} did not save the secret")
+
+
+def secret_read(name):
+    r = _security(["find-generic-password", "-a", KEYCHAIN_ACCOUNT, "-s", secret_target(name), "-w"])
+    if r.returncode == KEYCHAIN_NOT_FOUND:
+        return None
+    if r.returncode:
+        raise SecretStoreError(f"{SECRET_STORE} could not read the secret (error {r.returncode})")
+    return r.stdout[:-1] if r.stdout.endswith("\n") else r.stdout
+
+
+def secret_delete(name):
+    r = _security(["delete-generic-password", "-a", KEYCHAIN_ACCOUNT, "-s", secret_target(name)])
+    if r.returncode == KEYCHAIN_NOT_FOUND:
+        return False
+    if r.returncode:
+        raise SecretStoreError(f"{SECRET_STORE} could not delete the secret (error {r.returncode})")
+    return True
 
 
 # ---------------- notification watcher ----------------

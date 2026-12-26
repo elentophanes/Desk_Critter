@@ -54,10 +54,13 @@ class SvgPainter(Painter):
 
 POSES = [("wave down", dict(wave=12, alert=False, done=False, dy=0)),
          ("wave up", dict(wave=-14, alert=False, done=False, dy=0)),
-         ("done", dict(wave=-4, alert=False, done=True, dy=0)),
+         ("done", dict(wave=-4, alert=False, done=True, dy=0, job=SimpleNamespace(grown=1, doing=""))),
          ("alert", dict(wave=-6, alert=True, done=False, dy=-14)),
          ("working", dict(wave=-4, alert=False, done=False, dy=-2, working=["claude"])),
-         ("calm alert", dict(wave=-4, alert=True, done=False, dy=-2, working=["claude", "scripts"]))]
+         ("calm alert", dict(wave=-4, alert=True, done=False, dy=-2, working=["claude", "scripts"], job=SimpleNamespace(grown=.4, doing=""))),
+         ("printing", dict(wave=-4, alert=False, done=False, dy=-2, working=["claude", "printer"], bed_hot=True, job=SimpleNamespace(grown=.65, doing="printing"))),
+         ("heating", dict(wave=-4, alert=False, done=False, dy=-2, working=["printer"], job=SimpleNamespace(grown=0, doing="heating"))),
+         ("head moves up", dict(wave=-4, alert=False, done=False, dy=-2, working=["printer"], bed_moves=False, bed_hot=True, job=SimpleNamespace(grown=.65, doing="printing")))]
 
 
 def render(selected=None):
@@ -70,7 +73,8 @@ def render(selected=None):
             p = SvgPainter(SCALE, col * CELL_W, r * CELL_H)
             p.dy = pose["dy"]
             f = SimpleNamespace(t=1.0, wave=pose["wave"], blink=False, alert=pose["alert"],
-                                done=pose["done"], hover=False)
+                                done=pose["done"], hover=False, job=pose.get("job"),
+                                bed_moves=pose.get("bed_moves", True), bed_hot=pose.get("bed_hot", False))
             mod.draw(p, f, mod.COLOURS["alert" if pose["alert"] else "normal"])
             working_dots(p, pose.get("working", ()), 0.36)
             ground = r * CELL_H + (250 - 80) * SCALE

@@ -103,7 +103,7 @@ Check each of these:
 | b | Watch it for a few seconds | It bobs, blinks and waves its front legs |
 | c | Move the mouse over it | It waves faster |
 | d | Right-click it (or Control-click, or two-finger click) | A menu opens |
-| e | Menu → **Critter** → pick each one | Spider, Robot, Cat, Owl and ESP32 board each appear |
+| e | Menu → **Critter** → pick each one | Spider, Robot, Cat, Owl, ESP32 board and 3D printer each appear. With the 3D printer, **Test ▸ Printing** makes a small figure grow; at the bottom of the Critter menu, choose whether its bed or its head moves |
 | f | Menu → **Test ▸ Alert** | It gets red eyes, turns red-orange, bounces and plays a sound. After about 30 seconds it stops bouncing, but stays red |
 | g | Menu → **Test ▸ Done (green eyes)** | Eyes turn green (robot and ESP32: lights pulse green) |
 | h | Drag it somewhere else | It moves and stays there |
@@ -114,6 +114,7 @@ Check each of these:
 | m | Type in another app while the bubble opens | Your typing isn't interrupted |
 | n | Menu → **What did I miss?** | A list of the last messages; it closes when you click it |
 | o | Drag the critter to the top of the screen and hover after another **Test ▸ Done** | The bubble opens below it and stays on the screen |
+| s | Menu → **Sources ▸ Exports**, choose a folder, then save an `.stl` file in it | Green eyes within a few seconds. After **Quit**, `pgrep -fl critter_watch` shows nothing |
 | p | Menu → **Mute sounds**, then **Test ▸ Alert** | It bounces without a sound |
 | q | Menu → **About Desk Critter…** and **Check for updates…** | Both show a window; the second says which version is the newest |
 

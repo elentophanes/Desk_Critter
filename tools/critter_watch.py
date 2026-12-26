@@ -28,6 +28,8 @@ Options:
     --name TEXT      what to call it in the critter's log (default: export)
     --quiet          print nothing (the critter still reacts)
 
+The critter can also run it for you: right-click, Sources, Exports.
+
 It writes to the same events file as tools/critter_run.py, so the critter needs no changes.
 """
 
@@ -39,6 +41,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from critter_run import safe_send
+from critter_sources import EXIT_SETUP, Screen, parent_gone
 
 DEFAULT_EXTS = ("stl", "3mf", "amf", "off", "obj")
 MAX_FILES = 50000            # a scan this big is probably the wrong folder: say so once
@@ -52,20 +55,10 @@ def human_size(n):
         n /= 1024
 
 
-def say(text, quiet=False):
-    """print, but harmless under pythonw (no console: sys.stdout is None)."""
-    if quiet or sys.stdout is None:
-        return
-    try:
-        print(text, flush=True)
-    except Exception:
-        pass
-
-
 def parse(args):
     """Returns an options dict. Raises ValueError with a message ('' means: show the help)."""
     opts = {"folders": [], "exts": DEFAULT_EXTS, "recursive": False, "settle": 2.0, "interval": 1.0,
-            "name": "export", "quiet": False}
+            "name": "export", "quiet": False, "child": False}
     i = 0
     while i < len(args):
         a = args[i]
@@ -95,6 +88,8 @@ def parse(args):
             opts["recursive"] = True
         elif a == "--quiet":
             opts["quiet"] = True
+        elif a == "--child":                             # started by the critter itself: see critter_sources.py
+            opts["quiet"] = opts["child"] = True
         elif a in ("-h", "--help", "/?"):
             raise ValueError("")
         elif a.startswith("-") and len(a) > 1:
@@ -105,12 +100,6 @@ def parse(args):
     if not opts["folders"]:
         opts["folders"] = ["."]
     return opts
-
-
-def wanted(filename, exts):
-    if filename.startswith((".", "~")):            # hidden, editor and Office-style temp files
-        return False
-    return os.path.splitext(filename)[1].lstrip(".").lower() in exts
 
 
 def scan(folders, exts, recursive):
@@ -137,6 +126,12 @@ def scan(folders, exts, recursive):
     return found
 
 
+def wanted(filename, exts):
+    if filename.startswith((".", "~")):            # hidden, editor and Office-style temp files
+        return False
+    return os.path.splitext(filename)[1].lstrip(".").lower() in exts
+
+
 class Watcher:
     """Remembers what it saw; step() returns the files that have finished being written since."""
 
@@ -160,13 +155,13 @@ class Watcher:
         return sorted(ready)
 
 
-def report(ready, name, quiet=False):
+def report(ready, name, say=lambda text: None):
     """Tell the critter about the files that are ready. Returns the text sent."""
     empty = [os.path.basename(p) for p, size in ready if size == 0]
     good = [(os.path.basename(p), size) for p, size in ready if size > 0]
     stamp = time.strftime("%H:%M:%S")
     for p, size in ready:
-        say(f"{stamp}  {p}  ({human_size(size)})", quiet)
+        say(f"{stamp}  {p}  ({human_size(size)})")
     if empty:
         text = f"{name}: {empty[0]} is empty" if len(empty) == 1 else f"{name}: {len(empty)} empty files ({', '.join(empty[:3])})"
         safe_send("help", text, SESSION)
@@ -189,32 +184,40 @@ def main(args):
             print(f"critter_watch: {e}", file=sys.stderr)
         print(__doc__.strip())
         return 2
+    gone = parent_gone() if opts["child"] else None
     missing = [f for f in opts["folders"] if not os.path.isdir(f)]
     if missing:
         print(f"critter_watch: not a folder: {', '.join(missing)}", file=sys.stderr)
-        return 2
+        return EXIT_SETUP if opts["child"] else 2
     folders = [os.path.abspath(f) for f in opts["folders"]]
-    quiet = opts["quiet"]
+    screen = Screen(opts["quiet"])
 
     first = scan(folders, opts["exts"], opts["recursive"])
     watcher = Watcher(first, opts["settle"])
-    say(f"critter_watch: watching {', '.join(folders)}{' and the folders inside' if opts['recursive'] else ''} "
-        f"for .{', .'.join(opts['exts'])} ({len(first)} already there). Ctrl+C to stop.", quiet)
+    screen.say(f"critter_watch: watching {', '.join(folders)}{' and the folders inside' if opts['recursive'] else ''} "
+               f"for .{', .'.join(opts['exts'])} ({len(first)} already there). Ctrl+C to stop.")
     warned = False
     try:
         while True:
-            time.sleep(opts["interval"])
+            if gone is None:
+                time.sleep(opts["interval"])
+            elif gone.wait(opts["interval"]):
+                return 0
+            if not all(os.path.isdir(f) for f in folders):       # a drive that is gone for a while: its files aren't new
+                continue
             cur = scan(folders, opts["exts"], opts["recursive"])
             if len(cur) > MAX_FILES and not warned:
-                say(f"critter_watch: {len(cur)} files to check every {opts['interval']:g} s; "
-                    f"a smaller folder or a longer --interval would be lighter", quiet)
+                screen.say(f"critter_watch: {len(cur)} files to check every {opts['interval']:g} s; "
+                           f"a smaller folder or a longer --interval would be lighter")
                 warned = True
             ready = watcher.step(cur, time.monotonic())
             if ready:
-                report(ready, opts["name"], quiet)
+                report(ready, opts["name"], screen.say)
     except KeyboardInterrupt:
-        say("\ncritter_watch: stopped", quiet)
+        screen.say("\ncritter_watch: stopped")
         return 0
+    finally:
+        screen.close()
 
 
 if __name__ == "__main__":
