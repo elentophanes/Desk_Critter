@@ -18,6 +18,8 @@ The contract (what desk_critter.pyw calls):
     dpi_scale()               call BEFORE creating the tk window; returns the DPI factor
     style_window(root)        make the window borderless, on top and see-through;
                               returns the background colour the canvas must use
+    style_panel(window)       make the small message window borderless and on top, without taking the focus
+    PANEL_FONT                (font family, size) for that window
     work_area(root)           (left, top, right, bottom) of the screen minus taskbar/Dock
     virtual_screen(root)      (left, top, right, bottom) of all monitors together
     play_chime()              the alert sound
@@ -25,6 +27,7 @@ The contract (what desk_critter.pyw calls):
     claude_in_front()         True if the Claude app is the foreground window
     warm_up()                 optional slow preparation, run in a background thread
     open_claude()             start / bring up the Claude app; True if it worked
+    tls_context()             the settings for a secure (https) connection; certificates are always checked
     start_watchers(on_text, on_flash, poll_seconds, watch_notifications, watch_flash)
                               start background threads that call
                                   on_text(text)   for every new Claude notification
@@ -40,6 +43,7 @@ import time
 TRANSPARENT = "#ff00fe"   # on Windows this exact colour becomes see-through
 NAME = "generic"
 MENU_EVENTS = ("<Button-3>",)
+PANEL_FONT = ("Helvetica", 9)
 
 _log = [lambda text: None]
 
@@ -52,6 +56,11 @@ def init(log_func):
     _log[0] = log_func
 
 
+def tls_context():
+    import ssl                           # only needed for the update check
+    return ssl.create_default_context()
+
+
 def sqlite_ro_uri(path):
     """'file:...?mode=ro' for sqlite3.connect(..., uri=True). The path is URL-quoted, so a '#', '?'
     or '%' in it (e.g. in a user name) cannot cut off '?mode=ro' and open the file read-write."""
@@ -62,6 +71,25 @@ def sqlite_ro_uri(path):
 def lock_file(f):
     import fcntl                         # macOS, Linux
     fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def without_expired(context):
+    """The same secure settings as context, but without trusted certificates that have expired.
+    They are no use anyway, and OpenSSL (so Python) can pick an expired one even though the website
+    sends a valid one with the same name; the connection then fails with "certificate has expired"."""
+    import ssl
+
+    def valid(info):
+        try:
+            return ssl.cert_time_to_seconds(info["notAfter"]) > time.time()
+        except (KeyError, ValueError):   # no readable date: leave it to OpenSSL
+            return True
+
+    infos, certs = context.get_ca_certs(), context.get_ca_certs(binary_form=True)
+    keep = [cert for info, cert in zip(infos, certs) if valid(info)]
+    if not keep or len(keep) == len(certs):
+        return context
+    return ssl.create_default_context(cadata=b"".join(keep))
 
 
 def single_instance(path, wait=2.0, lock=None):
@@ -104,23 +132,24 @@ def style_window(root):
     return TRANSPARENT                   # no transparency here: shows a magenta box
 
 
+def style_panel(window):
+    window.overrideredirect(True)
+    window.attributes("-topmost", True)
+
+
 def work_area(root):
     return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight() - 48
-
-
-def play_chime():
-    pass
 
 
 def virtual_screen(root):
     return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
 
 
+def play_chime():
+    pass
+
+
 def play_sound(path):
-    return False
-
-
-def claude_in_front():
     return False
 
 
@@ -128,9 +157,13 @@ def warm_up():
     pass
 
 
-def open_claude():
+def claude_in_front():
     return False
 
 
 def start_watchers(on_text, on_flash, poll_seconds=1.5, watch_notifications=True, watch_flash=True):
     log("no notification watcher on this operating system")
+
+
+def open_claude():
+    return False

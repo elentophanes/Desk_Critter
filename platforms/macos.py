@@ -64,16 +64,18 @@ def style_window(root):
         return "#2B2B2B"
 
 
+def style_panel(window):
+    window.overrideredirect(True)
+    try:                                   # Tk's own way to make a tooltip window: no title bar, no focus
+        window.tk.call("::tk::unsupported::MacWindowStyle", "style", window._w, "help", "noActivates")
+    except Exception as e:
+        log(f"MacWindowStyle 'help' not available: {e}")
+    window.attributes("-topmost", True)
+
+
 def work_area(root):
     # tk can't tell us where the Dock is; leave room for a Dock at the bottom.
     return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight() - DOCK_HEIGHT
-
-
-def play_chime():
-    try:
-        subprocess.Popen(["afplay", CHIME_SOUND], stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-    except Exception:
-        pass
 
 
 def virtual_screen(root):
@@ -81,17 +83,11 @@ def virtual_screen(root):
     return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
 
 
-def frontmost_app():
-    """Name of the app in front, lower case ('' if unknown)."""
+def play_chime():
     try:
-        asn = subprocess.run(["lsappinfo", "front"], text=True, capture_output=True, timeout=2).stdout.strip()
-        if not asn:
-            return ""
-        out = subprocess.run(["lsappinfo", "info", "-only", "name", asn],
-                             text=True, capture_output=True, timeout=2).stdout
-        return out.split("=", 1)[-1].strip().strip('"').lower()     # "LSDisplayName"="Claude"
+        subprocess.Popen(["afplay", CHIME_SOUND], stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
     except Exception:
-        return ""
+        pass
 
 
 def play_sound(path):
@@ -105,6 +101,19 @@ def play_sound(path):
 
 def claude_in_front():
     return ALERT_APP_MATCH in frontmost_app()
+
+
+def frontmost_app():
+    """Name of the app in front, lower case ('' if unknown)."""
+    try:
+        asn = subprocess.run(["lsappinfo", "front"], text=True, capture_output=True, timeout=2).stdout.strip()
+        if not asn:
+            return ""
+        out = subprocess.run(["lsappinfo", "info", "-only", "name", asn],
+                             text=True, capture_output=True, timeout=2).stdout
+        return out.split("=", 1)[-1].strip().strip('"').lower()     # "LSDisplayName"="Claude"
+    except Exception:
+        return ""
 
 
 def open_claude():

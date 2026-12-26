@@ -1,10 +1,8 @@
 # Desk_Critter
 
-[![CLA assistant](https://cla-assistant.io/readme/badge/elentophanes/Desk_Critter)](https://cla-assistant.io/elentophanes/Desk_Critter)
-
 A little critter that sits on your taskbar (Windows) or above the Dock (macOS) and tells you, at a glance,
 when something has **finished** (green eyes and a wave), **needs you** (it bounces and makes its noise),
-or is **still working** (three bouncing dots).
+or is **still working** (bouncing dots).
 
 It was built for the Claude apps (Claude Code and Claude Desktop), and works just as well for anything
 that takes a while: OpenSCAD renders, slicing, Arduino / ESP32 compiles and uploads, test runs, backups,
@@ -43,13 +41,21 @@ although the Mac version has been tested in v2.x.
   **Check for updates…** asks GitHub for the newest version tag and offers to open the project page if there
   is a newer one. It only goes online when you click it, and sends nothing but the request itself.
 - **Choose your critter** from the right-click **Critter** menu. It switches straight away and is remembered.
-- **Attention alert:** when something needs you, the critter bounces, waves fast, switches to its alert colours
-  and plays its own alert sound (meow, "whoo … whooo", beep-boop, buzzer or boing).
+- **Attention alert:** when something needs you, the critter gets red eyes, switches to its alert colours, bounces,
+  waves fast and plays its own alert sound (meow, "whoo … whooo", beep-boop, buzzer or boing). After about 30 seconds
+  it calms down: the bouncing stops, the red eyes and colours stay until you have seen it.
 - **Done (green eyes):** when something has finished and doesn't need you, the critter's eyes turn green
   (the robot and ESP32 board light up green too), it gives a happy wave and plays a quiet "done" sound.
   No bounce, no colour change.
-- **Working dots:** three bouncing blue dots above the critter while a command or a Claude Code session is busy.
-- Alert and green eyes clear when you switch to Claude, hover over the critter, or click it.
+- **Working dots:** a bouncing dot above the critter for each source that is busy, always in the same place: Claude on
+  the left (blue), your commands and scripts in the middle (purple). The place on the right is reserved for a 3D printer,
+  in a later version. Places that aren't busy show a small grey dot; when nothing is busy there are no dots.
+- **Nothing gets lost:** Claude and your scripts are tracked separately. If something finishes during an alert, the
+  green eyes wait and appear after it.
+- **Who was it?** Hover over the critter: a small bubble shows who has finished or needs you, with the message and the
+  time. That also clears it. Right-click → **What did I miss?** shows the last ten messages again.
+- Hover over the critter or click it to clear what it shows. Switching to Claude clears Claude's own signals; a
+  script's alert or green eyes stay until you hover or click.
 
 How the critter finds out (more in the sections below):
 
@@ -138,7 +144,7 @@ py tools\install.py --startup
 
 This installs the newest version tag into `%USERPROFILE%\Tools\Desk_Critter` and creates a
 **Desk Critter** shortcut in your Startup folder, so it starts each time you sign in.
-Add a tag to pick a version (`py tools\install.py v3.3`) or `--dest D:\Somewhere` for another folder.
+Add a tag to pick a version (`py tools\install.py v3.4`) or `--dest D:\Somewhere` for another folder.
 
 Before copying anything, `install.py` checks that the tag is signed by the maintainer's key and refuses it
 otherwise (see [Verify your copy](#verify-your-copy)). Tags before v3.2 aren't signed; to install one, add
@@ -192,7 +198,7 @@ replace those files too, so always compare with a source the tamperer can't chan
 cd "$HOME\Documents\Desk_Critter"   # your repo folder
 git remote -v                        # must show https://github.com/elentophanes/Desk_Critter.git
 git fetch --tags
-git -c gpg.ssh.allowedSignersFile=.github/allowed_signers -c gpg.ssh.program=ssh-keygen verify-tag v3.3
+git -c gpg.ssh.allowedSignersFile=.github/allowed_signers -c gpg.ssh.program=ssh-keygen verify-tag v3.4
 ```
 
 Good result (the fingerprint must be exactly the one in the table above):
@@ -206,7 +212,7 @@ the maintainer's. Don't run or install it; please report it (see [SECURITY.md](S
 ### If you downloaded a ZIP
 
 Download all three files for the version from the
-[Releases page](https://github.com/elentophanes/Desk_Critter/releases): `Desk_Critter-v3.3.zip`,
+[Releases page](https://github.com/elentophanes/Desk_Critter/releases): `Desk_Critter-v3.4.zip`,
 `SHA256SUMS` and `SHA256SUMS.minisig`. Then check the signature first, then the ZIP.
 
 **Windows** (PowerShell, in the folder with the three files). Install minisign once with
@@ -218,7 +224,7 @@ minisign -Vm SHA256SUMS -P RWTM6pijKLU/GohkVvpcjRJVNVfF11xmboP51RVPN2KNBWw1AZHBb
 
 # 2. Does the ZIP match SHA256SUMS?
 $want = (Get-Content SHA256SUMS -Raw).Split(' ')[0]
-$have = (Get-FileHash Desk_Critter-v3.3.zip -Algorithm SHA256).Hash
+$have = (Get-FileHash Desk_Critter-v3.4.zip -Algorithm SHA256).Hash
 if ($want -and $have -and ($have -eq $want)) { "OK: the ZIP matches" } else { "NOT OK: file missing or checksum different - don't use this ZIP" }
 ```
 
@@ -229,8 +235,8 @@ minisign -Vm SHA256SUMS -P RWTM6pijKLU/GohkVvpcjRJVNVfF11xmboP51RVPN2KNBWw1AZHBb
 shasum -a 256 -c SHA256SUMS          # Linux: sha256sum -c SHA256SUMS
 ```
 
-Good results: `Signature and comment signature verified` with `Trusted comment: Desk Critter v3.3 SHA256SUMS`,
-then `OK: the ZIP matches` (Windows) or `Desk_Critter-v3.3.zip: OK` (macOS).
+Good results: `Signature and comment signature verified` with `Trusted comment: Desk Critter v3.4 SHA256SUMS`,
+then `OK: the ZIP matches` (Windows) or `Desk_Critter-v3.4.zip: OK` (macOS).
 If either check fails, or a command says it can't find a file, don't unpack the ZIP; download it again from the Releases page, and if it still
 fails, please report it (see [SECURITY.md](SECURITY.md)).
 
@@ -283,11 +289,11 @@ path if the critter is installed somewhere else):
 On a Mac the file is `~/.claude/settings.json` and each command is
 `python3 "/full/path/to/critter_hook.py" <kind>`; see step 6 of [MAC_TESTING.md](MAC_TESTING.md).
 
-**Working dots:** the first, second and last entries are what show the three bouncing
-blue dots above the critter while a Claude Code session is busy. A prompt starts it (`busy`), each
+**Working dots:** the first, second and last entries are what show the bouncing
+blue dot above the critter while a Claude Code session is busy. A prompt starts it (`busy`), each
 finished tool call keeps it alive (`tick`), and it ends when the turn finishes, Claude needs you, or
 the session closes. If a session dies without saying so, the dots stop after `WORKING_TIMEOUT`
-(10 minutes without any event). Several sessions are tracked separately; the dots show while any of
+(in `critter_signals.py`: 10 minutes without any event). Several sessions are tracked separately; the dots show while any of
 them is working. `"async": true` makes those two hooks run in the background so they never slow
 Claude down. Leave these three entries out if you only want "finished" and "needs you".
 
@@ -295,9 +301,10 @@ How it works: `critter_hook.py` appends one line to `%USERPROFILE%\.desk-critter
 the critter watches that file (`WATCH_EVENTS`). The log shows `event (help|done|busy|end): ...`.
 The hook prints nothing and always succeeds, so it cannot hold Claude up.
 
-When an alert or green eyes start while Claude is already in front, the critter keeps them up for
+When Claude signals something while it is already in front, the critter keeps it up for
 `FRONT_HOLD_SECONDS` (10 s) before clearing; hover or click clears at once. When Claude is not in
-front, it behaves as before: it stays until you switch to Claude.
+front, it stays until you switch to Claude. An alert from a Claude Code session also clears by itself when
+that session goes on, finishes or closes.
 
 To remove it, delete the entries from `settings.json`.
 
@@ -308,8 +315,8 @@ a scheduled task, or anything else that can run a command:
 
 ```
 py tools\critter_event.py done                 green eyes and a happy wave
-py tools\critter_event.py help                 alert: bounce, alert colours, sound
-py tools\critter_event.py done "Report ready"  with your own text (it appears in desk_critter.log)
+py tools\critter_event.py help                 alert: red eyes, bounce, alert colours, sound
+py tools\critter_event.py done "Report ready"  with your own text (shown when you hover over the critter)
 ```
 On a Mac use `python3 tools/critter_event.py done`. It works from the repo or from the installed copy
 (`%USERPROFILE%\Tools\Desk_Critter\tools\critter_event.py`); the critter must be running.
@@ -320,7 +327,7 @@ To run a command *and* see the working dots while it runs, use `critter_run.py` 
 
 ## Any long command: renders, compiles, uploads (`critter_run.py`)
 
-Put `py tools\critter_run.py` in front of any command. The critter shows its blue working dots while the command
+Put `py tools\critter_run.py` in front of any command. The critter shows its purple working dot while the command
 runs, then green eyes and a wave if it succeeded, or the alert if it failed:
 
 ```powershell
@@ -481,7 +488,7 @@ If Settings → Developer shows an error, try the full path to Python instead of
 
 ## macOS
 
-The Mac version was tested on a real Mac up to v2.4. Versions 3.0 to 3.3 have not been retested on a Mac yet, so treat them as untested there, and please report anything that doesn't work.
+The Mac version was tested on a real Mac up to v2.4. Versions 3.0 to 3.4 have not been retested on a Mac yet, so treat them as untested there, and please report anything that doesn't work.
 
 ### Prerequisites
 
@@ -511,7 +518,7 @@ cd Desk_Critter
 Or download a release ZIP with `SHA256SUMS` and `SHA256SUMS.minisig` from the
 [Releases page](https://github.com/elentophanes/Desk_Critter/releases), check it
 (see [Verify your copy](#verify-your-copy)), unpack it, and `cd` into the unpacked folder,
-e.g. `cd ~/Downloads/Desk_Critter-v3.3`. GitHub Desktop works too.
+e.g. `cd ~/Downloads/Desk_Critter-v3.4`. GitHub Desktop works too.
 
 ### Run it
 
@@ -574,7 +581,7 @@ To make the critter react while Claude Code is running, even when Claude is in f
 
 Replace `/full/path/to` with the actual folder (get it with `pwd` in Terminal).
 
-This shows three bouncing blue dots above the critter while a Claude Code session is working, and green eyes when finished.
+This shows a bouncing blue dot above the critter while a Claude Code session is working, and green eyes when finished.
 
 ### Differences from Windows
 
@@ -631,7 +638,7 @@ Desk_Critter's tags start at v3.0; the versions before it were developed private
 5. Restart the critter; **Frog** now appears in the right-click **Critter** menu.
 
 Drawing rules, so every critter fits the same window: centre line x = 340, feet on y = 242, nothing above y = 94
-(room to bounce) and keep within x = 226…454. Use the `eye()` helper so blinking and green eyes work automatically.
+(room to bounce) and keep within x = 226…454. Use the `eye()` helper so blinking, green eyes and red alert eyes work automatically.
 The full contract is at the top of `critters/__init__.py`. If a critter has an error, it is skipped
 (or the spider takes over) and the problem is written to `desk_critter.log`.
 
@@ -670,10 +677,12 @@ add `--force` to overwrite it anyway, e.g. `py tools\make_sounds.py owl --force`
 | Double-click opens the browser instead of the app | The Claude app wasn't found. In PowerShell run `Get-StartApps \| ? Name -like "*Claude*"` and paste the AppID into `CLAUDE_APP_ID` near the top of `platforms/windows.py`. |
 | The critter doesn't alert | Check that Windows notifications for Claude are switched on and Focus / Do not disturb is off. Then look at `desk_critter.log` next to the script: you should see `notification watcher started` and, when Claude wants you, `Claude notification (help): ...`. |
 | No sound | Is **Mute sounds** ticked in the right-click menu? Check the volume and speakers. Critters play their own `.wav` files from `critters/` (see **Changing the sounds**); a critter without one falls back to the Windows "Notification" sound. To turn sounds off: `ALERT_SOUND = False` (alerts) or `CRITTER_DONE_SOUNDS = False` (done), near the top of `desk_critter.pyw`. |
+| **Check for updates…** says the secure connection could not be verified | Check the PC's date and time first. Antivirus software or a company network that inspects traffic can cause it too. In v3.3 the message was "No connection to GitHub", also when only an old certificate in Windows was to blame; that is fixed in v3.4. |
 | The Windows notification pop-up covers the critter | Drag the critter somewhere clear of the pop-up; it stays there. |
 | A critter is missing from the menu | It has an error or misses `NAME`, `COLOURS` or `draw()`. See `desk_critter.log`. |
 | The critter is the wrong size | Change `SCALE` near the top of `desk_critter.pyw` (e.g. `0.8` is bigger) and restart. |
-| `desk_critter.log` keeps growing | Set `DEBUG_LOG = False` once everything works. |
+| You don't want a log | Set `DEBUG_LOG = False` near the top of `desk_critter.pyw` and restart. The log never takes more than about half a megabyte. |
+| The bubble shows messages you'd rather keep private (e.g. while sharing your screen) | It only appears when you hover over or click the critter. **Clear alert** in the right-click menu clears everything without showing it. |
 | macOS: "DEPRECATION WARNING: The system version of Tk is deprecated", then it stops | You are on Apple's Python 3.9. Install Python 3 from python.org, quit and reopen Terminal. |
 | macOS: `git clone` says password authentication is not supported | Download the ZIP in the browser or use GitHub Desktop; see **macOS → Get the code**. |
 | `py` or `pyw` is not recognised | Python isn't on PATH. Re-run the Python installer and tick "Add python.exe to PATH". |
@@ -701,6 +710,8 @@ With `DEBUG_LOG = True` events are written to `desk_critter.log` (git-ignored).
 |---|---|
 | `desk_critter.pyw` | The program: window, alerts, menu, settings |
 | `critters/` | One file per critter (`spider.py`, `robot.py`, `cat.py`, `owl.py`, `esp32.py`) plus shared drawing helpers (`_painter.py`) |
+| `critter_signals.py` | Keeps track of who is working, has finished or needs you, per source |
+| `critter_panel.py` | The small window with messages: the hover bubble and "What did I miss?" |
 | `critter_hook.py` | Run by Claude Code hooks to tell the critter "finished" / "needs you" even when Claude is in front |
 | `platforms/` | Operating-system specifics: `windows.py`, `macos.py`, `_base.py` (defaults and the list of functions each must provide) |
 | `diag/notif_probe_mac.py` | macOS: read-only probe of the notification store, for debugging |
@@ -721,7 +732,11 @@ With `DEBUG_LOG = True` events are written to `desk_critter.log` (git-ignored).
 | `diag/notif_probe.py` | Read-only probe of the Windows notification store |
 | `diag/check.py` | Quick check: compiles every program file, checks only the standard library is used, lists critters, renders the preview |
 | `diag/test_security.py` | Tests for the v3.2 security fixes (runs in a temporary folder, doesn't touch your critter) |
+| `diag/test_core.py` | Tests what the critter shows and plays for each signal (stand-in window, doesn't touch your critter) |
+| `diag/test_signals.py` | Tests what happens when several sources report at once (no screen, doesn't touch your critter) |
+| `diag/test_update.py` | Tests "Check for updates": secure connection and messages (`--online` also really asks GitHub) |
 | `diag/test_instance.py` | Tests that only one critter runs at a time (temporary folder, doesn't touch your critter) |
+| `diag/test_release.py` | Tests `tools/release.py` with a practice repository and a throw-away key (temporary folder, nothing goes online) |
 | `diag/test_scad.py` | Tests for `critter_scad.py` and `critter_watch.py` with a fake OpenSCAD (temporary folder, doesn't touch your critter) |
 | `LICENSE`, `COMMERCIAL.md` | PolyForm Noncommercial License 1.0.0; commercial licensing |
 | `CONTRIBUTING.md`, `CLA.md` | How to contribute; the Contributor License Agreement |
@@ -734,6 +749,7 @@ With `DEBUG_LOG = True` events are written to `desk_critter.log` (git-ignored).
 
 | Tag | Change |
 |---|---|
+| v3.4 | **Who wants you?** Hover over the critter: a small bubble shows who has finished or needs you, with the message. **What did I miss?** in the right-click menu shows the last ten messages. Claude and your scripts are tracked separately, so nothing gets lost, and each has its own working dot in a fixed place. Alerts calm down after about 30 seconds, but keep their colours, now with red eyes for every critter. **Check for updates** works again when Windows holds an expired certificate |
 | v3.3 | **OpenSCAD:** `tools/critter_scad.py` renders models (several files, formats, Customizer parameter sets) with working dots, then green eyes, or an alert with OpenSCAD's first error; `tools/critter_watch.py` waves when an exported file has been written. Only one critter runs at a time. `critter_run` finds programs only on `PATH` on Windows and quotes batch files more safely |
 | v3.2 | Security hardening: `~/.desk-critter` is private to you (it holds project names and Claude's messages); `desk_critter.log` rotates at 256 kB; notification databases are always opened read-only, even with `#` or `%` in the path; a double-click only starts the Start-menu app named exactly "Claude"; `critter_run` refuses risky arguments to batch files; README notes on Full Disk Access and the install folder. **Signed releases**: tags and release ZIPs are signed, `tools/install.py` refuses unsigned or foreign-signed tags (`--allow-unsigned` for older ones), `tools/release.py` for the maintainer; README **Verify your copy**, `SECURITY.md`, `PRIVACY.md`. The log no longer records other programs' window titles; `diag/check.py` also checks the main program files and that only the standard library is used |
 | v3.1 | Right-click → **About Desk Critter…** (version, installed tag, critter, Python / Tk, folder, copyright, licence), **Check for updates…**, **Mute sounds**; the tests are grouped in a **Test ▸** submenu |

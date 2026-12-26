@@ -6,7 +6,8 @@
 """
 Desk Critter - a little critter on your desktop that waves when something has finished
 and bounces when something needs you: Claude, a long render, a compile, any command.
-Version 3.3  (OpenSCAD: tools/critter_scad.py renders models, tools/critter_watch.py waves when an export lands)
+Version 3.4  (who wants you: signals kept per source, a dot per source, hover bubble, "What did I miss?")
+             3.3: OpenSCAD: tools/critter_scad.py renders models, tools/critter_watch.py waves when an export lands
              3.2: security hardening: private events folder, log rotation, safer launching and commands
              3.1: right-click: About Desk Critter, Check for updates, Mute sounds; tests in a Test submenu
              3.0: renamed and published as Desk_Critter; general-purpose events
@@ -28,7 +29,8 @@ What it does
   - Double-click: opens the Claude desktop app (falls back to claude.ai in the browser)
   - Drag with the left mouse button to move it; the position is remembered
     until you choose "Back to corner"
-  - Right-click: menu (Open Claude / Critter > ... / Test > Alert, Done, Working /
+  - Hover: a small bubble shows who has finished or needs you, and why
+  - Right-click: menu (Open Claude / What did I miss? / Critter > ... / Test > Alert, Done, Working /
     Mute sounds / Clear alert / Back to corner / About Desk Critter / Check for updates / Quit)
 
 Critters
@@ -48,10 +50,16 @@ Signals
       tools/critter_mcp.py         Claude Desktop chats (tools "wave" and "alert")
   - New system notifications from the Claude app: "needs help" -> alert, anything else -> done
   - Backup (Windows): the Claude app flashing its taskbar button -> alert
-  Alert: the critter bounces, waves fast, switches to its alert colours and plays its sound.
-  Done: green eyes, a happy wave and a quiet sound. Working: three bouncing blue dots.
-  Alert and done clear when you switch to Claude, hover over the critter, or click it. If Claude
-  was already in front when it started, the critter keeps it up for FRONT_HOLD_SECONDS first.
+  Alert: red eyes and alert colours, a sound, and it bounces and waves fast. After about 30 seconds it
+  calms down: the bouncing stops, the red eyes and colours stay.
+  Done: green eyes, a happy wave and a quiet sound.
+  Working: a bouncing dot per source, each in its own place (Claude left, scripts middle, printer right,
+  for later); the others are small and grey. No dots when nothing is working.
+  Each source (Claude, scripts) has its own signals, see critter_signals.py. If something finishes
+  during an alert, the green eyes wait and show after it.
+  Hovering over the critter or clicking it shows them in a bubble and clears them. Switching to Claude clears
+  Claude's signals only. If Claude was already in front when a signal of its own came in, the
+  critter keeps it up for FRONT_HOLD_SECONDS first.
   With DEBUG_LOG on, events are written to desk_critter.log next to this script.
 
 This file is the same on every operating system. Everything Windows- or macOS-specific
@@ -78,7 +86,7 @@ import tkinter as tk
 import urllib.request
 import webbrowser
 
-VERSION = "3.3"
+VERSION = "3.4"
 PROJECT_URL = "https://github.com/elentophanes/Desk_Critter"
 UPDATES_URL = "https://api.github.com/repos/elentophanes/Desk_Critter/tags?per_page=100"   # only used on request
 
@@ -86,8 +94,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-import critters                                         # noqa: E402  (needs HERE on sys.path)
-from critters._painter import Painter, DW, DH          # noqa: E402
+import critter_signals                                  # noqa: E402  (needs HERE on sys.path)
+import critter_panel                                    # noqa: E402
+import critters                                         # noqa: E402
+from critters._painter import Painter, DW, DH, working_dots   # noqa: E402
 from platforms import current as plat                 # noqa: E402  (Windows / macOS specifics)
 
 # ---------------- Settings you may want to tweak ----------------
@@ -120,21 +130,20 @@ NEEDS_HELP_PHRASES = ("needs your input", "waiting for your input", "allow claud
 DONE_WAVE_PERIOD = 1.2     # seconds per wave while the eyes are green
 DONE_SOUND = False         # also play the chime for "done" (Windows already plays its own sound)
 CRITTER_DONE_SOUNDS = True   # play the critter's own quiet "done" sound (SOUND_DONE) if it has one
-FLASH_IGNORE_AFTER_DONE = 15   # seconds: a taskbar flash this soon after a "done" is not an alert
 
 # Events file (critter_hook.py defines the path, the tools import it; keep this the same)
 WATCH_EVENTS = True        # react to events: Claude Code hooks, critter_run, critter_event, critter_mcp
 EVENTS_PATH = os.path.join(os.path.expanduser("~"), ".desk-critter", "events.log")
 LOCK_PATH = os.path.join(os.path.dirname(EVENTS_PATH), "critter.lock")   # held while a critter runs: only one at a time
 EVENT_POLL_SECONDS = 0.4   # how often to look for new events
-FRONT_HOLD_SECONDS = 10    # if Claude is already in front when an alert/done starts, show it this long
+FRONT_HOLD_SECONDS = 10    # if Claude is already in front when it signals something, show it this long
+BUBBLE_SECONDS = 4         # the hover bubble stays at least this long, and as long as the mouse is there
+BUBBLE_ROWS = 5            # more than this: the rest is in "What did I miss?"
 EVENT_KINDS = ("help", "done", "busy", "tick", "end")
 
-# "Working" (a Claude Code session is busy with a turn): three bouncing dots above the critter
-WORKING_COLOUR = "#4FA8F7"
-WORKING_DOT_PERIOD = 1.1   # seconds per bounce of the dots
+# "Working": dots above the critter, one place per source (drawn by working_dots() in critters/_painter.py)
 WORKING_WAVE_PERIOD = 1.6  # seconds per wave while working
-WORKING_TIMEOUT = 600      # seconds without any hook event before a session stops counting as working
+# (how long an alert bounces, how long a silent session counts as working: see critter_signals.py)
 
 LOG_PATH = os.path.join(HERE, "desk_critter.log")
 SETTINGS_PATH = os.path.join(HERE, "desk_critter_settings.json")
@@ -183,6 +192,7 @@ def save_settings(settings):
 
 def update_error_text(e):
     """Plain-language reason for a failed update check."""
+    import ssl
     import urllib.error
     if isinstance(e, urllib.error.HTTPError):
         if e.code == 404:
@@ -190,6 +200,13 @@ def update_error_text(e):
         if e.code == 403:
             return "GitHub is limiting requests right now; try again in an hour."
         return f"GitHub answered with an error ({e.code})."
+    reason = getattr(e, "reason", e)              # URLError wraps the real error
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        return ("The secure connection to GitHub could not be verified, so it was not used "
+                f"({reason.verify_message}).\n\nCheck the date and time of this computer. "
+                "Antivirus software or a company network can also cause this.")
+    if isinstance(reason, ssl.SSLError):
+        return "The secure connection to GitHub failed. Antivirus software or a company network can cause this."
     if isinstance(e, (urllib.error.URLError, TimeoutError, OSError)):
         return "No connection to GitHub (offline, or blocked by a firewall)."
     return "GitHub's answer wasn't what was expected."
@@ -199,7 +216,7 @@ def latest_version(timeout=6):
     """Ask GitHub for the newest vX.Y tag. Returns e.g. 'v3.2'. Raises on network/HTTP errors."""
     req = urllib.request.Request(UPDATES_URL, headers={"User-Agent": f"Desk-Critter/{VERSION}",
                                                        "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with urllib.request.urlopen(req, timeout=timeout, context=plat.tls_context()) as r:
         tags = json.loads(r.read(1_000_000).decode("utf-8"))    # a tag list is a few kB
     versions = [t["name"] for t in tags if isinstance(t, dict) and version_key(t.get("name", ""))]
     if not versions:
@@ -364,40 +381,38 @@ class DeskCritter:
         self.drag_from = None
         self.dragged = False
 
-        # Alert state. The watcher threads only set a flag; the tk loop acts on it.
-        self.alert = False
-        self.alert_since = 0.0
-        self.last_chime = 0.0
+        # What we have been told, per source. The watcher threads only queue it; the tk loop acts on it.
+        self.signals = critter_signals.Signals()
+        self.event_queue = queue.Queue()           # (kind, session, text)
         self.flash_pending = threading.Event()
+        self.working = []                          # the sources that are working now
+        self.alert_since = 0.0                     # when the bouncing started
+        self.bouncing = False
+        self.hop = 0                               # which jump it is in
+        self.last_chime = 0.0
+        self.claude_latest = None                  # Claude's newest signal you haven't seen
         self.next_fg_check = 0.0
-        # "Done" state (green eyes), set the same way by the notification watcher.
-        self.done = False
-        self.done_pending = threading.Event()
-        self.help_pending = threading.Event()
-        self.last_done = -1e9
-        # "Working" state: Claude Code sessions reported by the hooks, {session id: [state, last seen]}
-        self.sessions = {}
-        self.finished = set()                      # sessions whose turn has ended
-        self.working = False
-        self.event_queue = queue.Queue()
+        self.panel = critter_panel.Panel(self.root, plat)
+        self.bubble_until = None                   # when the hover bubble closes (None: not a hover bubble)
 
         # Menu, with a "Critter" submenu listing every critter
         self.critter_var = tk.StringVar(value=name)
         self.menu = tk.Menu(self.root, tearoff=0)
         self.menu.add_command(command=self.open_claude, label="Open Claude")
+        self.menu.add_command(command=self.show_missed, label="What did I miss?")
         critter_menu = tk.Menu(self.menu, tearoff=0)
         for key, mod in self.critters.items():
             critter_menu.add_radiobutton(value=key, label=mod.NAME, command=lambda k=key: self.switch_critter(k),
                                        variable=self.critter_var)
         self.menu.add_cascade(label="Critter", menu=critter_menu)
         test_menu = tk.Menu(self.menu, tearoff=0)
-        test_menu.add_command(command=self.start_alert, label="Alert")
-        test_menu.add_command(command=self.start_done, label="Done (green eyes)")
+        test_menu.add_command(command=lambda: self.test_signal("help", "Test alert"), label="Alert")
+        test_menu.add_command(command=lambda: self.test_signal("done", "Test done"), label="Done (green eyes)")
         test_menu.add_command(command=self.test_working, label="Working (dots, 8 s)")
         self.menu.add_cascade(menu=test_menu, label="Test")
         self.mute_var = tk.BooleanVar(value=bool(self.settings.get("mute")))
         self.menu.add_checkbutton(variable=self.mute_var, label="Mute sounds", command=self.toggle_mute)
-        self.menu.add_command(label="Clear alert", command=self.clear_alert)
+        self.menu.add_command(label="Clear alert", command=self.signals.seen)
         self.menu.add_command(label="Back to corner", command=self.back_to_corner)
         self.menu.add_separator()
         self.menu.add_command(command=self.show_about, label="About Desk Critter…")
@@ -526,19 +541,20 @@ class DeskCritter:
 
     def on_enter(self, _e):
         self.set_hover(True)
-        self.clear_alert()
+        self.look()
 
     def set_hover(self, on):
         self.hover = on
 
     def drag_move(self, e):
         if self.drag_from:
+            self.panel.hide()                    # it wouldn't move along
             dx, dy = self.drag_from
             self.root.geometry(f"+{e.x_root - dx}+{e.y_root - dy}")
             self.dragged = True
 
     def drag_start(self, e):
-        self.clear_alert()
+        self.look()                              # something may have come in while the mouse was here
         self.drag_from = (e.x_root - self.root.winfo_x(), e.y_root - self.root.winfo_y())
         self.dragged = False
 
@@ -554,92 +570,115 @@ class DeskCritter:
             save_settings(self.settings)
         self.drag_from = None
 
-    # ---------- alerts ----------
-    def on_notification(self, text):
-        """Called from the watcher thread with a notification's text: only set a flag."""
-        kind = kind_of(text)
-        log(f"Claude notification ({kind}): {text}")
-        (self.help_pending if kind == "help" else self.done_pending).set()
+    # ---------- signals ----------
+    @property
+    def alert(self):
+        return self.signals.alert
+
+    @property
+    def done(self):
+        return self.signals.done
 
     def on_event(self, kind, session, text):
         """Called from the event watcher thread: only queue it for the tk loop."""
         if kind != "tick":                       # ticks arrive after every tool call: too noisy
             log(f"event ({kind}): {text}")
-        self.event_queue.put((kind, session))
+        self.event_queue.put((kind, session, text))
+
+    def on_notification(self, text):
+        """Called from the watcher thread with a notification's text: only queue it for the tk loop."""
+        kind = kind_of(text)
+        log(f"Claude notification ({kind}): {text}")
+        self.event_queue.put((kind, critter_signals.APP_SESSION, text))
+
+    def read_signals(self, now):
+        """Pass on everything that came in since the last frame (tk thread). At most one sound."""
+        news = set()
+        while True:
+            try:
+                kind, session, text = self.event_queue.get_nowait()
+            except queue.Empty:
+                break
+            news.add(self.signals.handle(kind, session, text, now))
+        if self.flash_pending.is_set():          # last, so what Claude just told us counts first
+            self.flash_pending.clear()
+            news.add(self.signals.flash(now))
+        self.signals.expire(now)
+        self.working = self.signals.working()
+        if "alert" in news and self.alert:       # (it may have been solved within the same frame)
+            self.announce_alert(now)
+        elif "done" in news and self.done:
+            self.announce_done()
+
+    def look(self):
+        """The mouse is on the critter: show who wanted you, and count all of it as seen."""
+        news = self.signals.unseen()
+        if not news:
+            return
+        more = len(news) - BUBBLE_ROWS
+        self.panel.show(critter_panel.row_list(news[:BUBBLE_ROWS]),
+                        footer=f"and {more} more: right-click, What did I miss?" if more > 0 else "")
+        self.bubble_until = time.monotonic() + BUBBLE_SECONDS
+        self.signals.seen()
+
+    def close_bubble(self, now):
+        """Close the hover bubble a moment after the mouse has left. The list from the menu stays."""
+        if self.bubble_until is None:
+            return
+        if self.hover:
+            self.bubble_until = max(self.bubble_until, now + 1)
+        elif now >= self.bubble_until:
+            self.bubble_until = None
+            self.panel.hide()
+
+    def show_missed(self):
+        """Menu: the last messages, newest first, until you click the list."""
+        rows = critter_panel.row_list(reversed(self.signals.history))
+        self.panel.show(rows, title="What did I miss?", on_click=lambda _e: self.panel.hide(),
+                        footer="Click to close" if rows else "Nothing since the critter started. Click to close")
+        self.bubble_until = None
+        self.signals.seen()
+
+    def test_signal(self, kind, text):
+        """Menu: pretend a script reported something."""
+        self.event_queue.put((kind, "manual", text))
 
     def test_working(self):
-        """Menu: pretend a session is working for a few seconds."""
-        self.sessions["(test)"] = ["busy", time.monotonic() - WORKING_TIMEOUT + 8]
+        """Menu: pretend a script is working for a few seconds."""
+        self.event_queue.put(("busy", "run-test", ""))
+        self.root.after(8000, lambda: self.event_queue.put(("end", "run-test", "")))
 
-    def apply_event(self, kind, session, now):
-        """Keep track of which Claude Code sessions are working (tk thread)."""
-        if kind == "busy":                       # the user sent a prompt: a turn has started
-            self.sessions[session] = ["busy", now]
-            self.finished.discard(session)
-        elif kind == "tick":                     # a tool call finished: still working
-            if session not in self.finished:     # (a late tick must not undo "finished")
-                self.sessions[session] = ["busy", now]
-        elif kind == "help":                     # waiting for the user, so not working
-            self.sessions[session] = ["wait", now]
-            self.start_alert()
-        elif kind == "done":
-            self.sessions.pop(session, None)
-            if len(self.finished) > 200:
-                self.finished.clear()
-            self.finished.add(session)
-            self.start_done()
-        elif kind == "end":                      # the session was closed
-            self.sessions.pop(session, None)
-            self.finished.discard(session)
+    def announce_alert(self, now):
+        self.alert_since = now
+        if ALERT_SOUND and not self.muted():
+            play_chime(self.critter)
+            self.last_chime = now
 
-    def first_fg_check(self, now):
-        """When to start auto-clearing. Normally after a moment, once the user switches to Claude.
-        If Claude is ALREADY in front (the user is looking at it), keep the signal up for a while."""
-        return now + (FRONT_HOLD_SECONDS if self.claude_in_front() else 1.0)
-
-    def draw_working_dots(self, t):
-        """Three bouncing dots above the critter, like a typing indicator. Drawn by the core so
-        every critter gets them without changes."""
-        self.painter.dy = 0
-        for i, x in enumerate((328, 340, 352)):
-            lift = max(0.0, math.sin(math.pi * 2 * t / WORKING_DOT_PERIOD - i * 0.9))
-            self.painter.oval(x, 88.5 - lift * 3.5, 3.4, 3.4, WORKING_COLOUR)
-
-    def start_alert(self):
-        now = time.monotonic()
-        self.done = False
-        if not self.alert:
-            self.alert = True
-            self.alert_since = now
-            self.next_fg_check = self.first_fg_check(now)
-            if ALERT_SOUND and not self.muted():
-                play_chime(self.critter)
-                self.last_chime = now
-
-    def start_done(self):
-        """Claude finished and doesn't need help: green eyes, no fuss."""
-        now = time.monotonic()
-        self.last_done = now
-        if not self.alert and not self.done:   # a real alert takes priority
-            self.done = True
-            self.next_fg_check = self.first_fg_check(now)
-            if self.muted():
-                pass
-            elif CRITTER_DONE_SOUNDS and play_critter_sound(self.critter, "SOUND_DONE"):
-                pass
-            elif DONE_SOUND:
-                play_chime(self.critter)
+    def announce_done(self):
+        """Something finished and nothing needs you: a quiet sound with the green eyes."""
+        if self.muted():
+            return
+        if not (CRITTER_DONE_SOUNDS and play_critter_sound(self.critter, "SOUND_DONE")) and DONE_SOUND:
+            play_chime(self.critter)
 
     def claude_in_front(self):
         return plat.claude_in_front()
 
-    def clear_alert(self):
-        self.alert = False
-        self.done = False
+    def clear_when_claude_in_front(self, now):
+        """Switching to Claude clears Claude's own signals; the scripts' ones stay."""
+        latest = max((s.at for s in self.signals.unseen() if s.source == critter_signals.CLAUDE), default=None)
+        if latest != self.claude_latest:         # a new one. Normally look again after a moment, but if Claude
+            self.claude_latest = latest          # is ALREADY in front (you are looking at it), keep it up for a while
+            if latest is not None:
+                self.next_fg_check = now + (FRONT_HOLD_SECONDS if self.claude_in_front() else 1.0)
+        elif latest is not None and self.next_fg_check <= now:
+            self.next_fg_check = now + 0.5
+            if self.claude_in_front():
+                self.signals.seen(critter_signals.CLAUDE)
 
     # ---------- launching Claude ----------
     def open_claude(self, _event=None):
-        self.clear_alert()
+        self.signals.seen(critter_signals.CLAUDE)
         if not plat.open_claude():
             webbrowser.open(CLAUDE_URL)
 
@@ -649,46 +688,24 @@ class DeskCritter:
         dt, self.last = now - self.last, now
         t = now - self.start
 
-        # Did the Claude app flash its taskbar button or post a notification?
-        if self.done_pending.is_set():
-            self.done_pending.clear()
-            self.start_done()
-        if self.flash_pending.is_set():
-            self.flash_pending.clear()
-            # Claude may also flash its taskbar button for a "done" notification;
-            # that must not turn the green eyes into a full alert.
-            if now - self.last_done >= FLASH_IGNORE_AFTER_DONE:
-                self.start_alert()
-        if self.help_pending.is_set():
-            self.help_pending.clear()
-            self.start_alert()
+        self.read_signals(now)
+        self.clear_when_claude_in_front(now)
+        self.close_bubble(now)
         if self.update_pending.is_set():
             self.update_pending.clear()
             self.show_update_result()
 
-        # Events (hooks, commands, chats), and which sessions are working right now
-        while True:
-            try:
-                kind, session = self.event_queue.get_nowait()
-            except queue.Empty:
-                break
-            self.apply_event(kind, session, now)
-        for session in [s for s, (_state, seen) in self.sessions.items() if now - seen > WORKING_TIMEOUT]:
-            del self.sessions[session]           # no sign of life: closed or crashed mid-turn
-        self.working = any(state == "busy" for state, _seen in self.sessions.values())
-
-        if self.alert or self.done:
-            # Auto-clear when the user brings Claude to the front
-            if self.next_fg_check <= now:
-                self.next_fg_check = now + 0.5
-                if self.claude_in_front():
-                    self.clear_alert()
         if self.alert:
             if ALERT_SOUND and ALERT_SOUND_REPEAT and not self.muted() and ALERT_SOUND_REPEAT <= now - self.last_chime:
                 play_chime(self.critter)
                 self.last_chime = now
 
-        if self.alert:
+        # A fresh alert bounces; then it calms down, but only after landing (never stop in mid-air)
+        hop = int((now - self.alert_since) / ALERT_HOP_PERIOD)
+        self.bouncing = self.alert and (self.signals.bouncing(now) or (self.bouncing and hop == self.hop))
+        self.hop = hop
+
+        if self.bouncing:
             period = ALERT_WAVE_PERIOD
         elif self.done:
             period = DONE_WAVE_PERIOD
@@ -699,21 +716,21 @@ class DeskCritter:
         self.phase += dt * 2 * math.pi / period
         wave_deg = -1 + 13 * math.sin(self.phase)       # swings about +12 .. -14 degrees
 
-        if self.alert:
+        if self.bouncing:
             self.bob = -ALERT_HOP_HEIGHT * abs(math.sin(math.pi * (now - self.alert_since) / ALERT_HOP_PERIOD))
         else:
             self.bob = -1 - math.cos(math.pi * 2 * t / 2.6)  # 0 .. -2 design units
         blink = (t % BLINK_EVERY) > (BLINK_EVERY - 0.15)
 
         frame = critters.Frame(wave=wave_deg, t=t, blink=blink, alert=self.alert,
-                              hover=self.hover, done=self.done, busy=self.working)
+                              hover=self.hover, done=self.done, busy=bool(self.working))
         colours = self.critter.COLOURS["alert" if self.alert else "normal"]
         self.canvas.delete("all")
         self.painter.dy = self.bob
         try:
             self.critter.draw(self.painter, frame, colours)
-            if self.working and not self.alert:      # the alert bounce needs the headroom
-                self.draw_working_dots(t)
+            if not self.bouncing:                    # the bounce needs the headroom
+                working_dots(self.painter, self.working, t)
         except Exception as e:                       # a buggy critter falls back to the spider
             log(f"critter '{self.critter_key}' failed to draw: {e!r}")
             if self.critter_key != DEFAULT_CRITTER and DEFAULT_CRITTER in self.critters:

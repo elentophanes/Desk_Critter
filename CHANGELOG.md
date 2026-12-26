@@ -8,6 +8,37 @@ All notable changes to Desk Critter. Versions are `major.minor`, and the minor n
 
 Nothing yet.
 
+## v3.4 (2026-12-26)
+
+### Changed
+- Signals are now tracked per source (Claude, scripts). Switching to Claude clears only Claude's own signals; an
+  alert or green eyes from a script stay until you hover over the critter or click it.
+- An alert from a Claude Code session clears by itself when that session goes on, finishes or closes.
+- Working dots: one per source, always in the same place and bigger than before. Claude is on the left (blue), scripts in
+  the middle (purple), and the right one is reserved for a 3D printer. Places that aren't busy show a small grey dot.
+- An alert now gives every critter red eyes (before, only the ESP32 board).
+- An alert stops bouncing after about 30 seconds. The red eyes and alert colours stay until you have seen it.
+- A new alert plays its sound again if it comes from another source than the one already showing.
+- Contributors now sign the Contributor License Agreement by posting a sentence on their pull request, instead of
+  through CLA Assistant. `CLA.md` is now v1.1: only the part on how to sign has changed. The README badge is gone.
+
+### Fixed
+- **Check for updates** could fail with "No connection to GitHub" although the connection was fine: an expired certificate
+  in the Windows certificate store got in the way. Expired ones are now ignored; GitHub's certificate is still fully
+  checked. If that check fails, the message now says so.
+- Something that finished during an alert was forgotten. Its green eyes now appear once the alert is cleared.
+- An alert no longer wipes green eyes you hadn't seen yet.
+- `tools/release.py` (maintainer): after a wrong minisign password, `--reuse-tag` now carries on. It accepts the files of
+  the earlier run only if they are exactly what the signed tag gives. It also runs every test in `diag/` first.
+- `MAC_TESTING.md` and the README described some older behaviour (three blue dots, a log that keeps growing).
+
+### Added
+- Hovering over the critter shows a small bubble with who has finished or needs you, the message and the time.
+- Right-click → **What did I miss?**: the last ten messages. Kept in memory only.
+- If Claude waves or alerts with the Claude Desktop tool and then finishes, that now counts as one message.
+- `critter_signals.py` and `critter_panel.py` (the code for this), `diag/test_signals.py`, `diag/test_core.py`,
+  `diag/test_update.py` and `diag/test_release.py`.
+
 ## v3.3 (2026-12-26)
 
 ### Security

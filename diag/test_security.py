@@ -22,6 +22,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import sqlite3
 import stat
@@ -194,7 +195,16 @@ sys.modules["tkinter"] = tkstub
 loader = importlib.machinery.SourceFileLoader("desk_critter", os.path.join(REPO, "desk_critter.pyw"))
 spec = importlib.util.spec_from_loader("desk_critter", loader)
 dc = importlib.util.module_from_spec(spec); loader.exec_module(dc)
-check("VERSION is 3.3", dc.VERSION == "3.3")
+def first(pattern, *path):
+    found = re.search(pattern, open(os.path.join(REPO, *path), encoding="utf-8").read(), re.M)
+    return found and found.group(1)
+
+
+for where, found in (("the description in desk_critter.pyw", first(r"^Version (\S+)", "desk_critter.pyw")),
+                     ("README Versions", first(r"^\| v(\S+) \|", "README.md")),
+                     ("CHANGELOG.md", first(r"^## v(\S+)", "CHANGELOG.md")),
+                     ("PRIVACY.md", first(r"^This describes v(\d+\.\d+)", "PRIVACY.md"))):
+    check(f"VERSION {dc.VERSION} is also the newest in {where}", found == dc.VERSION, found)
 dc.LOG_PATH = os.path.join(tmp, "desk_critter.log")
 dc.LOG_MAX_BYTES = 1000
 for i in range(100):
@@ -210,9 +220,9 @@ class FakeResp(io.BytesIO):
 
 
 big = json.dumps([{"name": "v3.1"}, {"name": "v3.10"}, {"name": "junk"}]).encode()
-dc.urllib.request.urlopen = lambda req, timeout=0: FakeResp(big)
+dc.urllib.request.urlopen = lambda req, timeout=0, context=None: FakeResp(big)
 check("update check still finds newest tag", dc.latest_version() == "v3.10")
-dc.urllib.request.urlopen = lambda req, timeout=0: FakeResp(b"[" + b" " * 2_000_000 + b"]")
+dc.urllib.request.urlopen = lambda req, timeout=0, context=None: FakeResp(b"[" + b" " * 2_000_000 + b"]")
 try:
     dc.latest_version(); capped = False
 except ValueError:

@@ -19,7 +19,6 @@ __author__ = "Elentophanes"
 __project_id__ = "6075ff8b1744"
 import hashlib
 import os
-import py_compile
 import runpy
 import sys
 
@@ -37,9 +36,9 @@ for f in files:
     print(hashlib.sha256(open(f, "rb").read().replace(b"\r\n", b"\n")).hexdigest()[:16], f)
 for f in files:
     try:
-        py_compile.compile(f, doraise=True)
-    except py_compile.PyCompileError as e:
-        problems.append(f"does not compile: {f}: {e.msg}")
+        compile(open(f, "rb").read(), f, "exec")     # writes no files, so other tests can run at the same time
+    except (SyntaxError, ValueError) as e:
+        problems.append(f"does not compile: {f}: {e}")
 print(f"compiled {len(files)} files")
 
 # Standard library only: no third-party packages, so there is nothing to pin and nothing to tamper with

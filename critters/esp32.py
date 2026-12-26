@@ -7,7 +7,7 @@
 
 __author__ = "Elentophanes"
 __project_id__ = "6075ff8b1744"
-from ._painter import rotate_all, mix, done_pulse, DONE_EYE, DONE_BRIGHT, DONE_DIM, DONE_GLOW
+from ._painter import rotate_all, mix, done_pulse, ALERT_EYE, DONE_EYE, DONE_BRIGHT, DONE_DIM, DONE_GLOW
 
 NAME = "ESP32 board"
 ORDER = 5
@@ -19,7 +19,7 @@ COLOURS = {
                "trace": "#E8C15A", "pin": "#E8C15A", "led": "#4FC3F7", "wire": "#E8833A",
                "dark": "#2B2B2B", "white": "#FFFFFF"},
     "alert":  {"pcb": "#FF5A36", "edge": "#D9361A", "shield": "#E3E6EA", "shield_dark": "#B5BAC2",
-               "trace": "#FFD34D", "pin": "#FFD34D", "led": "#FF3B30", "wire": "#FFD34D",
+               "trace": "#FFD34D", "pin": "#FFD34D", "led": ALERT_EYE, "wire": "#FFD34D",
                "dark": "#2B2B2B", "white": "#FFFFFF"},
 }
 

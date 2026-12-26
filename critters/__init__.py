@@ -23,12 +23,13 @@ Frame fields (f):
     f.t       seconds since start
     f.wave    waving angle in degrees, swings about -14..+12 (faster when hovered/alerting)
     f.blink   True for a few frames now and then
-    f.alert   True while alerting (Claude needs help): COLOURS["alert"] is used
+    f.alert   True while alerting (Claude needs help): COLOURS["alert"] is used,
+              and the eye() helper makes the eyes red
     f.done    True when Claude has finished and doesn't need help: show green eyes
               (the eye() helper in _painter does this for you)
     f.hover   True while the mouse is over the critter
     f.busy    True while a Claude Code session is working (the core already draws the
-              blue "working" dots above every critter; use this only for extra effects)
+              "working" dots above every critter; use this only for extra effects)
 """
 
 __author__ = "Elentophanes"
