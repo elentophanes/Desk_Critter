@@ -10,7 +10,12 @@ work, every contribution needs to be usable under both licenses. So before your 
 can be merged, you'll be asked to sign the
 [Contributor License Agreement (CLA)](CLA.md).
 
-- It's a one-time click-through handled automatically by the CLA Assistant bot on your pull request.
+- **To sign, post this sentence as a comment on your pull request**, from your own GitHub account:
+
+  > I have read and agree to the Desk_Critter Contributor License Agreement v1.1, for all my past and future contributions.
+
+- You only need to do this once. If the agreement changes later, you'll be asked to sign the new version.
+- If a pull request has commits by several people, each of them needs to sign.
 - **You keep the copyright** to your contribution. You grant the project owner a license to use and
   relicense it, including under commercial terms.
 - If you're contributing on work time or with work equipment, check that your employer is OK with it

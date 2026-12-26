@@ -12,7 +12,7 @@ Each version is merged into `main` by pull request. `main` accepts only signed c
 rewritten. The maintainer then runs [`tools/release.py`](tools/release.py) in a clone of this repository, which:
 
 1. **checks** that the clone is this repository, on `main`, with nothing uncommitted, identical to GitHub; that the
-   version number in `desk_critter.pyw` matches; and that `diag/check.py` and `diag/test_security.py` pass
+   version number in `desk_critter.pyw` matches; and that `diag/check.py` and every `diag/test_*.py` pass
 2. makes the **signed tag** `vX.Y` with the maintainer's SSH signing key, and checks it against
    `.github/allowed_signers`
 3. builds **`Desk_Critter-vX.Y.zip`** from that tag with `git archive`. The ZIP holds exactly the files in the tag,
@@ -32,17 +32,17 @@ published, they can't be moved to other code or deleted.
 
 Because the ZIP is made from the signed tag, you can make it again and compare. This checks the ZIP without
 relying on the minisign signature at all. You need Git, plus `ssh-keygen` for the tag check (included with
-Windows 10/11 and macOS). Replace `v3.3` with the version you downloaded, and run this in the folder that holds
-the downloaded `Desk_Critter-v3.3.zip`.
+Windows 10/11 and macOS). Replace `v3.4` with the version you downloaded, and run this in the folder that holds
+the downloaded `Desk_Critter-v3.4.zip`.
 
 **Windows (PowerShell):**
 
 ```powershell
 git clone https://github.com/elentophanes/Desk_Critter dc-rebuild
-git -C dc-rebuild -c gpg.ssh.allowedSignersFile=.github/allowed_signers -c gpg.ssh.program=ssh-keygen verify-tag v3.3
-git -C dc-rebuild -c core.autocrlf=false archive --format=zip --prefix=Desk_Critter-v3.3/ -o ..\rebuilt.zip v3.3
+git -C dc-rebuild -c gpg.ssh.allowedSignersFile=.github/allowed_signers -c gpg.ssh.program=ssh-keygen verify-tag v3.4
+git -C dc-rebuild -c core.autocrlf=false archive --format=zip --prefix=Desk_Critter-v3.4/ -o ..\rebuilt.zip v3.4
 
-Expand-Archive Desk_Critter-v3.3.zip -DestinationPath released
+Expand-Archive Desk_Critter-v3.4.zip -DestinationPath released
 Expand-Archive rebuilt.zip -DestinationPath rebuilt
 git -c core.autocrlf=false diff --no-index --stat released rebuilt
 if ($LASTEXITCODE -eq 0) { "SAME: the release ZIP matches the signed tag" } else { "DIFFERENT: don't use this ZIP" }
@@ -52,10 +52,10 @@ if ($LASTEXITCODE -eq 0) { "SAME: the release ZIP matches the signed tag" } else
 
 ```bash
 git clone https://github.com/elentophanes/Desk_Critter dc-rebuild
-git -C dc-rebuild -c gpg.ssh.allowedSignersFile=.github/allowed_signers -c gpg.ssh.program=ssh-keygen verify-tag v3.3
-git -C dc-rebuild -c core.autocrlf=false archive --format=zip --prefix=Desk_Critter-v3.3/ -o ../rebuilt.zip v3.3
+git -C dc-rebuild -c gpg.ssh.allowedSignersFile=.github/allowed_signers -c gpg.ssh.program=ssh-keygen verify-tag v3.4
+git -C dc-rebuild -c core.autocrlf=false archive --format=zip --prefix=Desk_Critter-v3.4/ -o ../rebuilt.zip v3.4
 
-unzip -q Desk_Critter-v3.3.zip -d released
+unzip -q Desk_Critter-v3.4.zip -d released
 unzip -q rebuilt.zip -d rebuilt
 git -c core.autocrlf=false diff --no-index --stat released rebuilt \
   && echo "SAME: the release ZIP matches the signed tag" || echo "DIFFERENT: don't use this ZIP"

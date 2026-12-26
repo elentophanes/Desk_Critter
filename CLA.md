@@ -1,4 +1,4 @@
-# Desk_Critter Individual Contributor License Agreement (v1.0)
+# Desk_Critter Individual Contributor License Agreement (v1.1)
 
 This agreement is between you ("**You**") and Elentophanes, the individual who owns and controls the
 GitHub account `elentophanes`, together with their successors and assigns ("**Project Owner**"), the
@@ -70,5 +70,8 @@ in section 5 inaccurate.
 This agreement is governed by the laws of Sweden, without regard to conflict-of-law rules.
 
 ---
-By signing through the CLA Assistant on GitHub, You accept this agreement for all past and future
-Contributions to the Project.
+**How to sign:** post this sentence as a comment on Your pull request, from Your own GitHub account:
+
+> I have read and agree to the Desk_Critter Contributor License Agreement v1.1, for all my past and future contributions.
+
+By posting it, You accept this agreement for all past and future Contributions to the Project.

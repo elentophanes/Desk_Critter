@@ -24,6 +24,7 @@ from . import _base
 from ._base import TRANSPARENT, log, sqlite_ro_uri
 
 NAME = "windows"
+PANEL_FONT = ("Segoe UI", 9)
 
 # ---------------- Settings you may want to tweak ----------------
 ALERT_PROCESS_MATCH = "claude"         # a window's program name must contain this to count as Claude
@@ -53,12 +54,8 @@ def single_instance(path, wait=2.0):
     return _base.single_instance(path, wait, lock_file)
 
 
-def style_window(root):
-    root.overrideredirect(True)          # no border, no taskbar button
-    root.attributes("-topmost", True)
-    root.config(bg=TRANSPARENT)
-    root.attributes("-transparentcolor", TRANSPARENT)
-    return TRANSPARENT
+def tls_context():
+    return _base.without_expired(_base.tls_context())   # the Windows certificate store keeps expired ones
 
 
 def dpi_scale():
@@ -84,13 +81,12 @@ def work_area(root):
     return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight() - 48
 
 
-def virtual_screen(root):
-    """Bounding box of all monitors together: (left, top, right, bottom)."""
-    gsm = ctypes.windll.user32.GetSystemMetrics
-    x, y, w, h = gsm(76), gsm(77), gsm(78), gsm(79)    # SM_X/Y/CX/CYVIRTUALSCREEN
-    if w and h:
-        return x, y, x + w, y + h
-    return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
+def style_window(root):
+    root.overrideredirect(True)          # no border, no taskbar button
+    root.attributes("-topmost", True)
+    root.config(bg=TRANSPARENT)
+    root.attributes("-transparentcolor", TRANSPARENT)
+    return TRANSPARENT
 
 
 def play_chime():
@@ -99,6 +95,15 @@ def play_chime():
         winsound.PlaySound("SystemNotification", winsound.SND_ALIAS | winsound.SND_ASYNC)
     except Exception:
         pass
+
+
+def virtual_screen(root):
+    """Bounding box of all monitors together: (left, top, right, bottom)."""
+    gsm = ctypes.windll.user32.GetSystemMetrics
+    x, y, w, h = gsm(76), gsm(77), gsm(78), gsm(79)    # SM_X/Y/CX/CYVIRTUALSCREEN
+    if w and h:
+        return x, y, x + w, y + h
+    return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
 
 
 def play_sound(path):

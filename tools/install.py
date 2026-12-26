@@ -18,7 +18,7 @@ Before copying anything, the tag's signature is checked against the key in .gith
 --allow-unsigned. Tags from v3.2 on are signed; older ones are not. This needs ssh-keygen, which
 comes with Windows 10/11 (OpenSSH Client) and macOS.
 
-Only program files are copied (desk_critter.pyw, critter_hook.py, critters/,
+Only program files are copied (desk_critter.pyw, critter_signals.py, critter_panel.py, critter_hook.py, critters/,
 platforms/, README.md, LICENSE, tools/critter_event.py, tools/critter_mcp.py, tools/critter_run.py,
 tools/critter_scad.py, tools/critter_watch.py),
 exactly as they are in the tag. Existing files are overwritten; nothing is ever deleted, so the
@@ -36,7 +36,8 @@ import sys
 import zipfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROGRAM = ["desk_critter.pyw", "critter_hook.py", "critters", "platforms", "README.md", "LICENSE",
+PROGRAM = ["desk_critter.pyw", "critter_signals.py", "critter_panel.py", "critter_hook.py", "critters", "platforms",
+           "README.md", "LICENSE",
            "tools/critter_event.py", "tools/critter_mcp.py", "tools/critter_run.py",
            "tools/critter_scad.py", "tools/critter_watch.py"]
 DEFAULT_DEST = os.path.join(os.path.expanduser("~"), "Tools", "Desk_Critter")

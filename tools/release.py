@@ -9,11 +9,12 @@ Make a signed release (maintainer only). Run it in a clone of the official repos
 
     py tools\\release.py 3.2              tag v3.2, build the release files, sign and check everything
     py tools\\release.py 3.2 --check      only the checks in step 1; changes nothing
-    py tools\\release.py 3.2 --reuse-tag  v3.2 already exists (an earlier run stopped): check it, then build
+    py tools\\release.py 3.2 --reuse-tag  v3.2 already exists (an earlier run stopped, e.g. after a
+                                          wrong minisign password): check it, then carry on
 
   1. checks: origin is the official repository, on main, nothing uncommitted, same as
      origin/main, VERSION in desk_critter.pyw is 3.2, v3.2 not tagged yet, diag/check.py and
-     diag/test_security.py pass, minisign and its secret key are found
+     every diag/test_*.py pass, minisign and its secret key are found
   2. git tag -s v3.2, then checks the signature against .github/allowed_signers
   3. Desk_Critter-v3.2.zip   made with git archive, so it holds exactly what the tag holds, byte for byte
                              on any computer (see RELEASING.md for how anyone can rebuild and compare it)
@@ -23,7 +24,9 @@ Make a signed release (maintainer only). Run it in a clone of the official repos
 
 The three files go to release_out\\v3.2 NEXT TO the repo folder, not inside it, so later updates of
 the clone can't remove them; --out chooses another folder.
-Nothing is pushed or uploaded, and nothing is deleted: if one of the files already exists, it stops.
+Nothing is pushed or uploaded, and nothing is deleted or overwritten: if one of the files already
+exists, it stops. With --reuse-tag it accepts the ZIP and SHA256SUMS of the earlier run, but only if they are
+exactly what it would make from the tag now, and only if nothing has been signed yet.
 Needs Git with SSH signing set up, and minisign with its secret key in
 %USERPROFILE%\\.minisign\\desk_critter.key (or give --minisign-key).
 """
@@ -59,8 +62,47 @@ def ok(text):
     print("  OK  ", text)
 
 
+def archive(tag):
+    """The release ZIP for this tag, as bytes."""
+    # core.autocrlf=false: the ZIP holds the repo's exact bytes (LF line endings) on every computer, so anyone
+    # can rebuild it from the tag and compare (RELEASING.md). Git for Windows would otherwise write CRLF.
+    r = subprocess.run(["git", "-c", "core.autocrlf=false", "archive", "--format=zip", f"--prefix=Desk_Critter-{tag}/", tag],
+                       capture_output=True, cwd=REPO)
+    if r.returncode:
+        sys.exit(f"FAILED: git archive {tag}\n{r.stderr.decode(errors='replace')}")
+    return r.stdout
+
+
 def fail(text):
     sys.exit(f"  STOP  {text}")
+
+
+def run_tests():
+    """diag/check.py and every diag/test_*.py, side by side."""
+    names = sorted(n for n in os.listdir(os.path.join(REPO, "diag")) if re.fullmatch(r"(check|test_\w+)\.py", n))
+    for needed in ("check.py", "test_security.py"):
+        if needed not in names:
+            fail(f"diag/{needed} is missing")
+    running = [(n, subprocess.Popen([sys.executable, os.path.join("diag", n)], text=True, cwd=REPO, stdout=subprocess.PIPE,
+                                    errors="replace", stderr=subprocess.STDOUT)) for n in names]
+    done = [(n, p.communicate()[0], p.returncode) for n, p in running]      # let all of them end first
+    for name, out, code in done:
+        if code:
+            fail(f"diag/{name} found problems:\n" + out[-3000:])
+        ok(f"diag/{name} passed")
+
+
+def write_or_same(path, data):
+    """Write a new file. One left by an earlier run must hold exactly the same; it is never overwritten."""
+    if not os.path.exists(path):
+        with open(path, "wb") as f:
+            f.write(data)
+        return
+    with open(path, "rb") as f:
+        if f.read() != data:
+            fail(f"{path} is already there and differs from what the tag gives now, so it was not signed. "
+                 "Move or delete it yourself, then run this again with --reuse-tag.")
+    ok(f"{os.path.basename(path)} from the earlier run is the same: using it")
 
 
 def checks(version, tag, args, dist):
@@ -102,13 +144,7 @@ def checks(version, tag, args, dist):
         fail("Git SSH signing is not set up (gpg.format / user.signingkey); see step 1 of the security setup")
     ok("Git SSH signing is set up")
 
-    for test in ("check.py", "test_security.py"):
-        if not os.path.isfile(os.path.join(REPO, "diag", test)):
-            fail(f"diag/{test} is missing")
-        r = subprocess.run([sys.executable, os.path.join("diag", test)], capture_output=True, cwd=REPO, text=True)
-        if r.returncode:
-            fail(f"diag/{test} found problems:\n" + r.stdout[-2000:] + r.stderr[-2000:])
-        ok(f"diag/{test} passed")
+    run_tests()
 
     minisign = shutil.which("minisign")
     if not minisign:
@@ -119,7 +155,7 @@ def checks(version, tag, args, dist):
 
     names = [f"Desk_Critter-{tag}.zip", "SHA256SUMS", "SHA256SUMS.minisig"]
     there = [n for n in names if os.path.exists(os.path.join(dist, n))]
-    if there:
+    if there and not (args.reuse_tag and names[2] not in there):      # else: compared with the tag before signing
         fail(f"already in {dist}: {', '.join(there)}. Move or delete them yourself, then run this again.")
     ok(f"output folder: {dist}")
     return minisign, names
@@ -157,17 +193,14 @@ def main():
     print(f"\n[3] {zip_name}")
     os.makedirs(dist, exist_ok=True)
     zip_path = os.path.join(dist, zip_name)
-    # core.autocrlf=false: the ZIP holds the repo's exact bytes (LF line endings) on every computer, so anyone
-    # can rebuild it from the tag and compare (RELEASING.md). Git for Windows would otherwise write CRLF.
-    run("git", "-c", "core.autocrlf=false", "archive", "--format=zip", f"--prefix=Desk_Critter-{tag}/",
-        "-o", zip_path, tag)
-    digest = hashlib.sha256(open(zip_path, "rb").read()).hexdigest()
-    ok(f"{os.path.getsize(zip_path):,} bytes, SHA256 {digest}")
+    data = archive(tag)
+    write_or_same(zip_path, data)
+    digest = hashlib.sha256(data).hexdigest()
+    ok(f"{len(data):,} bytes, SHA256 {digest}")
 
     print(f"\n[4] {sums_name} and {sig_name}")
     sums_path, sig_path = os.path.join(dist, sums_name), os.path.join(dist, sig_name)
-    with open(sums_path, "w", encoding="ascii", newline="\n") as f:
-        f.write(f"{digest}  {zip_name}\n")
+    write_or_same(sums_path, f"{digest}  {zip_name}\n".encode("ascii"))
     print("  minisign will ask for its password:")
     if subprocess.run([minisign, "-S", "-s", args.minisign_key, "-m", sums_path, "-x", sig_path,
                        "-t", f"Desk Critter {tag} SHA256SUMS"], cwd=REPO).returncode:

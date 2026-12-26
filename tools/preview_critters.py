@@ -9,8 +9,8 @@ Render every critter to an SVG gallery (no Windows or tkinter needed).
     py tools\\preview_critters.py                 -> critters_preview.svg in the repo folder
     py tools\\preview_critters.py out.svg robot   -> only the robot
 
-Each critter is drawn four times: arms down, arms up, done (green eyes),
-and in alert colours mid-bounce.
+Each critter is drawn six times: arms down, arms up, done (green eyes), alert mid-bounce (red eyes),
+and with the working dots, normally and during an alert that has calmed down.
 Useful for checking a new or changed critter before running it on the taskbar.
 """
 
@@ -24,7 +24,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 
 import critters                                       # noqa: E402
-from critters._painter import Painter, DW, DH        # noqa: E402
+from critters._painter import Painter, DW, DH, working_dots   # noqa: E402
 
 SCALE = 1.0
 CELL_W, CELL_H = DW * SCALE, DH * SCALE + 24
@@ -55,7 +55,9 @@ class SvgPainter(Painter):
 POSES = [("wave down", dict(wave=12, alert=False, done=False, dy=0)),
          ("wave up", dict(wave=-14, alert=False, done=False, dy=0)),
          ("done", dict(wave=-4, alert=False, done=True, dy=0)),
-         ("alert", dict(wave=-6, alert=True, done=False, dy=-14))]
+         ("alert", dict(wave=-6, alert=True, done=False, dy=-14)),
+         ("working", dict(wave=-4, alert=False, done=False, dy=-2, working=["claude"])),
+         ("calm alert", dict(wave=-4, alert=True, done=False, dy=-2, working=["claude", "scripts"]))]
 
 
 def render(selected=None):
@@ -70,6 +72,7 @@ def render(selected=None):
             f = SimpleNamespace(t=1.0, wave=pose["wave"], blink=False, alert=pose["alert"],
                                 done=pose["done"], hover=False)
             mod.draw(p, f, mod.COLOURS["alert" if pose["alert"] else "normal"])
+            working_dots(p, pose.get("working", ()), 0.36)
             ground = r * CELL_H + (250 - 80) * SCALE
             rows.append(f'<rect x="{col * CELL_W + 4}" y="{ground - 6}" width="{CELL_W - 8}" '
                         f'height="8" rx="3" fill="#2A2D34"/>')

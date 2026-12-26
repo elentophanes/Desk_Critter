@@ -29,7 +29,8 @@ import math
 OX, OY = 226, 80
 DW, DH = 228, 170
 
-DONE_EYE = "#3CCB5A"      # green eyes when Claude has finished (f.done)
+DONE_EYE = "#3CCB5A"      # green eyes when something has finished (f.done)
+ALERT_EYE = "#D0021B"     # red eyes when something needs you (f.alert)
 
 
 DONE_BRIGHT = "#7DFF9B"   # peak of the green "done" pulse (for critters with lights)
@@ -49,18 +50,47 @@ def mix(a, b, k):
     return "#%02X%02X%02X" % tuple(round(x + (y - x) * k) for x, y in zip(ca, cb))
 
 
+# "Working" dots above the critter: one fixed place per source, from left to right
+DOTS = (("claude", "#4FA8F7"), ("scripts", "#B57BFF"), ("printer", "#2CCFC0"))   # nothing reports as "printer" yet
+DOT_IDLE = "#8A8F98"      # small grey dot: this source isn't working, but another one is
+DOT_R, DOT_IDLE_R = 5.1, 3.2
+DOT_SPACING = 15
+DOT_Y, DOT_LIFT = 88.4, 3.3     # resting height and bounce: just fits between y = 80 and the critter
+DOT_PERIOD = 1.1          # seconds per bounce
+
+
 def eye(p, f, cx, cy, rx, ry, dark, white, hl=(2, -3, 2)):
-    """Standard critter eye: blinks, and turns green with a small pupil when f.done.
+    """Standard critter eye: blinks, and turns green (f.done) or red (f.alert) with a small pupil.
     hl = (dx, dy, r) of the white highlight relative to the eye centre."""
     if f.blink:
         p.oval(cx, cy, rx, 0.7, dark)
         return
-    if getattr(f, "done", False):
-        p.oval(cx, cy, rx, ry, DONE_EYE)
+    colour = ALERT_EYE if getattr(f, "alert", False) else DONE_EYE if getattr(f, "done", False) else None
+    if colour:
+        p.oval(cx, cy, rx, ry, colour)
         p.oval(cx, cy + 0.5, 0.43 * rx, 0.43 * ry, dark)
     else:
         p.oval(cx, cy, rx, ry, dark)
     p.oval(cx + hl[0], cy + hl[1], hl[2], hl[2], white)
+
+
+def working_dots(p, working, t):
+    """Draw the dots for the sources in working; nothing at all if none of them is. Drawn by the core,
+    so every critter gets them without changes."""
+    if not any(source in working for source, _colour in DOTS):
+        return
+    p.dy = 0                                              # the dots don't bob along with the critter
+    for i, (source, colour) in enumerate(DOTS):
+        x = 340 + (i - (len(DOTS) - 1) / 2) * DOT_SPACING
+        if source in working:
+            lift = max(0.0, math.sin(math.pi * 2 * t / DOT_PERIOD - i * 0.9))
+            p.oval(x, DOT_Y - DOT_LIFT * lift, DOT_R, DOT_R, colour)
+        else:
+            p.oval(x, DOT_Y, DOT_IDLE_R, DOT_IDLE_R, DOT_IDLE)
+
+
+def rotate_all(points, cx, cy, deg):
+    return [rotate(x, y, cx, cy, deg) for x, y in points]
 
 
 def rotate(px, py, cx, cy, deg):
@@ -69,20 +99,6 @@ def rotate(px, py, cx, cy, deg):
     dx, dy = px - cx, py - cy
     return (cx + dx * math.cos(a) - dy * math.sin(a),
             cy + dx * math.sin(a) + dy * math.cos(a))
-
-
-def bezier(p0, p1, p2, steps=10):
-    """Points along a quadratic Bezier curve from p0 to p2 with control point p1."""
-    pts = []
-    for i in range(steps + 1):
-        t = i / steps
-        a, b, c = (1 - t) ** 2, 2 * (1 - t) * t, t ** 2
-        pts.append((a * p0[0] + b * p1[0] + c * p2[0], a * p0[1] + b * p1[1] + c * p2[1]))
-    return pts
-
-
-def rotate_all(points, cx, cy, deg):
-    return [rotate(x, y, cx, cy, deg) for x, y in points]
 
 
 def rrect_points(x1, y1, x2, y2, r, steps=5):
@@ -94,6 +110,16 @@ def rrect_points(x1, y1, x2, y2, r, steps=5):
         for i in range(steps + 1):
             a = math.radians(start + i * 90 / steps)
             pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return pts
+
+
+def bezier(p0, p1, p2, steps=10):
+    """Points along a quadratic Bezier curve from p0 to p2 with control point p1."""
+    pts = []
+    for i in range(steps + 1):
+        t = i / steps
+        a, b, c = (1 - t) ** 2, 2 * (1 - t) * t, t ** 2
+        pts.append((a * p0[0] + b * p1[0] + c * p2[0], a * p0[1] + b * p1[1] + c * p2[1]))
     return pts
 
 

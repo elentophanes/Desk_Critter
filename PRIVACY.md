@@ -1,7 +1,7 @@
 # What Desk Critter accesses
 
 Everything Desk Critter reads, writes, watches, starts and connects to, so you can check it yourself.
-This describes v3.3. All of it runs as your own user account: Desk Critter never needs administrator
+This describes v3.4. All of it runs as your own user account: Desk Critter never needs administrator
 rights, installs no service and doesn't touch the Windows registry.
 
 **In short:** it sends nothing anywhere. It has no telemetry, analytics or crash reports. It only
@@ -13,7 +13,7 @@ log (see [The log file](#the-log-file)).
 
 | When | What | Sends |
 |---|---|---|
-| You choose **Check for updates…** in the right-click menu | Reads the list of version tags from `https://api.github.com/repos/elentophanes/Desk_Critter/tags` | A normal web request with `User-Agent: Desk-Critter/<version>`. GitHub sees your IP address, as with any web page. It reads at most 1 MB of the answer and uses only the tag names: nothing is downloaded or run. |
+| You choose **Check for updates…** in the right-click menu | Reads the list of version tags from `https://api.github.com/repos/elentophanes/Desk_Critter/tags` | A normal web request with `User-Agent: Desk-Critter/<version>`. GitHub sees your IP address, as with any web page. It reads at most 1 MB of the answer and uses only the tag names: nothing is downloaded or run. On Windows it reads the list of trusted certificates in the Windows certificate store, as any secure connection does, and changes nothing there. |
 | A newer version is found and you click **Yes** | Opens the project page on GitHub in your browser | Whatever your browser sends |
 | You double-click the critter and the Claude app can't be found | Opens `https://claude.ai` in your browser | Whatever your browser sends |
 
@@ -29,7 +29,7 @@ local repository; it doesn't fetch anything itself.
 | **Taskbar flashes** | A hidden window registered for shell messages (`RegisterShellHookWindow`). Windows tells it whenever *any* program flashes its taskbar button. For each flash it reads the program name of that window. | Only if the program name contains `claude` does it read the window title, write name and title to the log, and react. For any other program it reads no title and logs only `taskbar flash (other program)`. |
 | **Claude's notifications** | Reads Windows' notification database, read-only, every 1.5 s: `%LOCALAPPDATA%\Microsoft\Windows\Notifications\wpndatabase.db`. The query selects only notifications from the Claude app (AppID `Claude_…!Claude`). | The notification text decides between "needs you" and "done", and is written to the log. Notifications from other apps are not read. |
 | **Which program is in front** | The program name of the foreground window (`GetForegroundWindow`) | Compared with `claude`; not logged |
-| **Screen size** | Work area and DPI, to place the critter above the clock | Not kept |
+| **Screen size** | Work area, all monitors together, and DPI, to place the critter and its bubble | Not kept |
 
 ### macOS
 
@@ -62,7 +62,12 @@ The critter itself reads or writes no other files. The OpenSCAD tools you run yo
 and `tools/critter_watch.py`, also read, list or write the files and folders you name; see
 [What changes on your computer](#what-changes-on-your-computer-and-only-when-you-ask).
 
-### The log file
+The critter also remembers the texts of the last ten "finished" and "needs you" messages, and of any you haven't
+seen yet. It keeps them in memory only, and they are gone when you quit the critter (the log below has its own copy).
+It shows them on your screen when you hover over it, click it or choose **What did I miss?**. They can contain project
+names and parts of Claude's answers, so keep that in mind when you share your screen.
+
+## The log file
 
 `desk_critter.log` is on by default (`DEBUG_LOG = True` near the top of `desk_critter.pyw`). It stays on
 your computer, is never sent anywhere, and is excluded from Git. It contains:

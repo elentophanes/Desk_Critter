@@ -2,7 +2,8 @@
 
 The Mac version was written on Windows and first ran on a real Mac on 2026-10-09. The window, menu,
 alert and notification watcher work there, **provided Python uses Tk 8.6** (step 1). Still to check:
-whether "done" (green eyes) ever fires from Mac notifications, and position memory after a restart.
+whether "done" (green eyes) ever fires from Mac notifications, position memory after a restart, and everything
+new since v2.5: sounds, the About and update windows, the dots per source, the hover bubble and the OpenSCAD tools.
 Do the steps in order and note what each one shows; the list of what to report is at the bottom.
 
 Everything is typed into **Terminal** (press `Cmd+Space`, type `Terminal`, press Return).
@@ -103,12 +104,18 @@ Check each of these:
 | c | Move the mouse over it | It waves faster |
 | d | Right-click it (or Control-click, or two-finger click) | A menu opens |
 | e | Menu → **Critter** → pick each one | Spider, Robot, Cat, Owl and ESP32 board each appear |
-| f | Menu → **Test ▸ Alert** | It bounces, turns red-orange and plays a sound |
+| f | Menu → **Test ▸ Alert** | It gets red eyes, turns red-orange, bounces and plays a sound. After about 30 seconds it stops bouncing, but stays red |
 | g | Menu → **Test ▸ Done (green eyes)** | Eyes turn green (robot and ESP32: lights pulse green) |
 | h | Drag it somewhere else | It moves and stays there |
 | i | Double-click it | The Claude app comes to the front |
 | j | Menu → **Quit**, then run the command again | Same critter, same position as before |
-| k | Menu → **Test ▸ Working (dots, 8 s)** | Three blue dots bounce above the critter for about 8 seconds |
+| k | Menu → **Test ▸ Working (dots, 8 s)** | For about 8 seconds a purple dot bounces above the middle of the critter, with a small grey dot on each side |
+| l | **Test ▸ Alert** and **Test ▸ Done**, then move the mouse over the critter | A small dark bubble shows both messages with the time, without a title bar. The critter calms down. The bubble closes about a second after the mouse leaves |
+| m | Type in another app while the bubble opens | Your typing isn't interrupted |
+| n | Menu → **What did I miss?** | A list of the last messages; it closes when you click it |
+| o | Drag the critter to the top of the screen and hover after another **Test ▸ Done** | The bubble opens below it and stays on the screen |
+| p | Menu → **Mute sounds**, then **Test ▸ Alert** | It bounces without a sound |
+| q | Menu → **About Desk Critter…** and **Check for updates…** | Both show a window; the second says which version is the newest |
 
 ## 5. A real notification
 
@@ -187,26 +194,49 @@ mkdir -p ~/.claude && touch ~/.claude/settings.json && open -e ~/.claude/setting
 
 | # | Do this | Expected |
 |---|---|---|
-| l | Send Claude Code a prompt that makes it run a few tools | Blue dots bounce above the critter while it works |
-| m | Wait for it to finish, with Claude in front | Dots stop, eyes turn green for about 10 seconds |
-| n | Trigger a permission prompt (ask it to run a command) | Critter bounces red and chimes |
-| o | Approve the prompt | After the command has run, the dots come back |
+| r | Send Claude Code a prompt that makes it run a few tools | A blue dot bounces on the left above the critter while it works |
+| s | Wait for it to finish, with Claude in front | Dots stop, eyes turn green for about 10 seconds |
+| t | Trigger a permission prompt (ask it to run a command) | Critter bounces red and chimes |
+| u | Approve the prompt | After the command has run, the blue dot comes back |
 
 6. Afterwards, show the hook lines in the log:
 
 ```bash
-grep "Claude Code hook" desk_critter.log | tail -n 10
+grep "event (" desk_critter.log | tail -n 10
+```
+
+## 7. The tests, and the OpenSCAD tools
+
+None of these touch the running critter. Each must end with every check passed:
+
+```bash
+python3 diag/check.py
+python3 diag/test_security.py
+python3 diag/test_signals.py
+python3 diag/test_core.py
+python3 diag/test_instance.py
+python3 diag/test_scad.py
+python3 diag/test_release.py
+python3 diag/test_update.py --online
+```
+
+If OpenSCAD is installed, also render one of your own models with the critter running. A purple dot should bounce while
+it renders, then the eyes turn green:
+
+```bash
+python3 tools/critter_scad.py ~/Documents/part.scad
 ```
 
 ## What to report back
 
 1. The macOS version (Apple menu → **About This Mac**).
 2. Everything printed by the probe in step 3.
-3. For step 4, which letters (a to k) worked and which didn't, and what you saw instead.
+3. For step 4, which letters (a to q) worked and which didn't, and what you saw instead.
    A screenshot of the critter helps (`Cmd+Shift+4`, then drag over it).
 4. The output of the `tail` command in step 5.
-5. For step 6, which letters (l to o) worked, and the output of the `grep` command.
-6. Any error text that appeared in Terminal.
+5. For step 6, which letters (r to u) worked, and the output of the `grep` command.
+6. For step 7, the last line of each test, and any line that starts with FAIL.
+7. Any error text that appeared in Terminal.
 
 ## Getting fixes later
 
