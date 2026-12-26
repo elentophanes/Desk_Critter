@@ -772,6 +772,8 @@ Desk_Critter is **source-available**, not open source in the OSI sense.
 **Contributions are welcome!** Please read [CONTRIBUTING.md](CONTRIBUTING.md). A one-time
 [Contributor License Agreement](CLA.md) is required before your first pull request is merged.
 
+CLA Test Submission
+
 **Artwork and sounds:** the critter designs (drawn in code in `critters/*.py`) and their sounds
 (`critters/*.wav`) are part of the software and covered by the same license.
 
