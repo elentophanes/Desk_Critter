@@ -43,6 +43,7 @@ SCRIPT_SESSIONS = ("manual",)
 PRINTER_SESSION = "printer"        # tools/critter_printer.py
 FAILED = "Failed"                  # how the text of its "help" begins when the print is over; otherwise it is paused
 BED_HOT, COOLED = "bed hot", "bed cooled down"      # the texts of its "tick" when nothing is being printed
+ONLINE, OFFLINE = "connected", "not connected"      # the same, about the connection to the printer
 BED_TEMPERATURE = re.compile(", -?[0-9]{1,3}[.][0-9] °C$")      # can follow these and the progress; only for people reading the log
 RESUMED = "resumed"                # the text of its "busy" when a paused print goes on: the same print, not a new one
 CHAT_SESSION = "claude-chat"       # tools/critter_mcp.py: shared by all Claude Desktop chats
@@ -94,8 +95,9 @@ class Signal:
 
 
 class Job:
-    """What the 3D printer is making, from the text of its signs of life: "35% layer 2 of 5, printing, bed hot"."""
-    TEXT = re.compile("(100|[0-9]{1,2})%(?: layer ([0-9]{1,6}) of ([0-9]{1,6}))?(?:, (heating|printing))?(?:, bed hot)?")
+    """What the 3D printer is making, from the text of its signs of life: "35% layer 2 of 5, printing, filament #9D2235, bed hot"."""
+    TEXT = re.compile("(100|[0-9]{1,2})%(?: layer ([0-9]{1,6}) of ([0-9]{1,6}))?(?:, (heating|printing))?"
+                      "(?:, filament (#[0-9A-F]{6}))?(?:, bed hot)?")
 
     def __init__(self):
         self.percent = None            # the printer's own percentage; it counts heating and levelling too
@@ -103,6 +105,7 @@ class Job:
         self.began = 0                 # the percentage when this layer began
         self.head_start = 0            # .5 if we came in during this layer: how much of it is done is unknown, so say half
         self.doing = ""                # "heating", "printing" or ""
+        self.colour = ""               # of the filament in use, such as "#9D2235"; "" if unknown
         self.finished = False
         self.over = False              # finished or failed: it goes away once you have seen that
 
@@ -115,7 +118,7 @@ class Job:
         self.percent, layer, self.layers = int(found[1]), int(found[2] or 0), int(found[3] or 0)
         if layer != self.layer:
             self.layer, self.began, self.head_start = layer, self.percent, .5 if first else 0
-        self.doing = found[4] or ""
+        self.doing, self.colour = found[4] or "", found[5] or ""
         return True
 
     @property
@@ -141,6 +144,7 @@ class Signals:
         self.tasks = {}                # session -> ["busy" | "wait", last sign of life]
         self.job = None                # what the 3D printer is making (a Job); kept after the end until you have seen it
         self.hot_at = None             # when we last heard that the 3D printer's bed is hot; None: it isn't
+        self.offline = False           # the 3D printer's watcher runs, but can't reach the printer
         self.finished = {}             # ended sessions, oldest first (a dict keeps the order)
         self.waiting = {}              # (kind, session) -> Signal you haven't seen
         self.announced = {}            # source -> when its last alert started to bounce
@@ -162,6 +166,8 @@ class Signals:
             self._solved(session)
         elif kind == "tick" and source == PRINTER and text in (BED_HOT, COOLED):       # no sign of work
             self.hot_at = now if text == BED_HOT else None
+        elif kind == "tick" and source == PRINTER and text in (ONLINE, OFFLINE):       # nor is this
+            self.offline = text == OFFLINE
         elif kind == "tick":                           # still working; a late one must not undo "finished"
             if session not in self.finished:           # (nor clear an alert: another tool call may be waiting)
                 self.tasks[session] = ["busy", now]

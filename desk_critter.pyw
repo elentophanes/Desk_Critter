@@ -6,7 +6,8 @@
 """
 Desk Critter - a little critter on your desktop that waves when something has finished
 and bounces when something needs you: Claude, a long render, a compile, any command.
-Version 3.5  (3D printer: watches a Bambu Lab printer, a printer critter, Sources menu)
+Version 3.6  (critter size, the printed figure in your filament's colour, a second try when the printer is silent)
+             3.5: 3D printer: watches a Bambu Lab printer, a printer critter, Sources menu
              3.4: who wants you: signals kept per source, a dot per source, hover bubble, "What did I miss?"
              3.3: OpenSCAD: tools/critter_scad.py renders models, tools/critter_watch.py waves when an export lands
              3.2: security hardening: private events folder, log rotation, safer launching and commands
@@ -38,7 +39,8 @@ Critters
   Each critter is a file in the critters/ folder (see critters/__init__.py).
   Pick one from the right-click "Critter" menu, or start with
       pyw .\\desk_critter.pyw --critter robot
-  The last choice (and the position) is remembered in desk_critter_settings.json.
+  The last choice, its size (Critter > Size: 100, 150, 200 or 300 %) and the position are remembered in
+  desk_critter_settings.json.
       pyw .\\desk_critter.pyw --list      (prints the available critters)
 
 Signals
@@ -88,7 +90,7 @@ import tkinter as tk
 import urllib.request
 import webbrowser
 
-VERSION = "3.5"
+VERSION = "3.6"
 PROJECT_URL = "https://github.com/elentophanes/Desk_Critter"
 UPDATES_URL = "https://api.github.com/repos/elentophanes/Desk_Critter/tags?per_page=100"   # only used on request
 
@@ -100,12 +102,13 @@ import critter_signals                                  # noqa: E402  (needs HER
 import critter_panel                                    # noqa: E402
 import critter_sources                                  # noqa: E402
 import critters                                         # noqa: E402
-from critters._painter import Painter, DW, DH, working_dots   # noqa: E402
+from critters._painter import Painter, DW, DH, FEET_X, FEET_Y, working_dots   # noqa: E402
 from platforms import current as plat                 # noqa: E402  (Windows / macOS specifics)
 
 # ---------------- Settings you may want to tweak ----------------
 DEFAULT_CRITTER = "spider"
-SCALE = 0.55            # overall size (1.0 = about 230 x 170 px)
+SCALE = 0.55            # what 100 % is (1.0 = about 230 x 170 px)
+SIZES = (100, 150, 200, 300)   # %, menu: Critter > Size. Not smaller: see OVERLAP in critters/printer.py
 MARGIN_RIGHT = 20       # px from the right edge of the screen
 FPS = 30                # animation frames per second
 WAVE_PERIOD_IDLE = 2.8  # seconds per full wave, normal
@@ -142,6 +145,7 @@ EVENT_POLL_SECONDS = 0.4   # how often to look for new events
 FRONT_HOLD_SECONDS = 10    # if Claude is already in front when it signals something, show it this long
 BUBBLE_SECONDS = 4         # the hover bubble stays at least this long, and as long as the mouse is there
 SOURCE_NAMES = {"claude": "Claude", "printer": "3D printer", "exports": "Exports"}     # menu: Sources
+ABOUT_GAP = 30             # px between the critter and the About window (Windows; the Mac decides for itself)
 BUBBLE_ROWS = 5            # more than this: the rest is in "What did I miss?"
 EVENT_KINDS = ("help", "done", "busy", "tick", "end")
 
@@ -154,7 +158,7 @@ SETTINGS_PATH = os.path.join(HERE, "desk_critter_settings.json")
 
 
 def load_settings():
-    """Settings dict: {"critter": name, "position": [x, y] or None, "mute": bool,
+    """Settings dict: {"critter": name, "size": one of SIZES, "position": [x, y] or None, "mute": bool,
     "sources": {name: bool}, "exports_folder": path,
     "printer_bed_moves": bool}."""
     try:
@@ -246,6 +250,9 @@ def installed_version():
             return f.read().split("installed by")[0].strip() or None
     except OSError:
         return None
+
+
+ABOUT_TITLE = "About Desk Critter"
 
 
 def play_critter_sound(critter, attr):
@@ -366,14 +373,14 @@ class DeskCritter:
             name = DEFAULT_CRITTER if DEFAULT_CRITTER in self.critters else next(iter(self.critters))
 
         plat.init(log)
-        self.s = SCALE * plat.dpi_scale()          # must come before the window is created
+        self.dpi = plat.dpi_scale()                # must come before the window is created
+        size = self.settings.get("size")
+        self.use_size(size if size in SIZES else SIZES[0])
 
         self.root = tk.Tk()
         self.root.title(f"Desk Critter {VERSION}")
         background = plat.style_window(self.root)  # borderless, on top, see-through
 
-        self.w = int(DW * self.s)
-        self.h = int(DH * self.s)
         self.canvas = tk.Canvas(self.root, height=self.h, width=self.w,
                                 highlightthickness=0, bg=background)
         self.canvas.pack()
@@ -424,11 +431,17 @@ class DeskCritter:
             critter_menu.add_radiobutton(value=key, label=mod.NAME, command=lambda k=key: self.switch_critter(k),
                                        variable=self.critter_var)
         self.bed_var = tk.BooleanVar(value=bool(self.settings.get("printer_bed_moves", True)))
+        size_menu = tk.Menu(critter_menu, tearoff=0)
+        self.size_var = tk.IntVar(value=self.size)
+        for size in SIZES:
+            size_menu.add_radiobutton(label=f"{size} %", value=size, variable=self.size_var, command=self.resize)
+        critter_menu.add_separator()
+        critter_menu.add_cascade(menu=size_menu, label="Size")
         critter_menu.add_separator()
         for label, value in (("3D printer: bed moves down", True), ("3D printer: head moves up", False)):
             critter_menu.add_radiobutton(value=value, label=label, command=self.remember_bed, variable=self.bed_var)
         self.menu.add_cascade(label="Critter", menu=critter_menu)
-        sources_menu = tk.Menu(self.menu, tearoff=0)
+        self.sources_menu = sources_menu = tk.Menu(self.menu, tearoff=0)
         for key, label in SOURCE_NAMES.items():
             sources_menu.add_checkbutton(label=label, variable=self.source_vars[key], command=lambda k=key: self.toggle_source(k))
         sources_menu.add_separator()
@@ -486,6 +499,33 @@ class DeskCritter:
         """Menu: how the 3D printer critter prints, like your own printer."""
         self.settings["printer_bed_moves"] = bool(self.bed_var.get())
         save_settings(self.settings)
+
+    # ---------- size ----------
+    def use_size(self, percent):
+        """The size belongs to this critter on the screen, whatever it looks like."""
+        self.size = percent
+        self.s = SCALE * self.dpi * percent / 100
+        self.w, self.h = int(DW * self.s), int(DH * self.s)
+
+    def resize(self):
+        """Menu: Critter > Size. Its feet stay where they are, unless it would no longer fit on the screen."""
+        self.panel.hide()                        # it opened next to the old size
+        feet_x, feet_y = self.root.winfo_x() + FEET_X * self.s, self.root.winfo_y() + FEET_Y * self.s
+        self.use_size(self.size_var.get())
+        self.painter.s = self.s
+        self.canvas.delete("all")                # the next frame draws it in the new size
+        self.canvas.config(height=self.h, width=self.w)
+        if self.settings.get("position"):
+            left, top, right, bottom = plat.virtual_screen(self.root)
+            x = min(max(round(feet_x - FEET_X * self.s), left), right - self.w)
+            y = min(max(round(feet_y - FEET_Y * self.s), top), bottom - self.h)
+            self.root.geometry(f"{self.w}x{self.h}+{x}+{y}")
+            self.settings["position"] = [x, y]
+        else:
+            self.place_in_corner()
+        self.settings["size"] = self.size
+        save_settings(self.settings)
+        log(f"size: {self.size} %")
 
     # ---------- window behaviour ----------
     def place_in_corner(self):
@@ -548,7 +588,8 @@ class DeskCritter:
         except Exception:
             tk_version = "?"
         log(f"about: version {VERSION}")
-        messagebox.showinfo("About Desk Critter", about_text(self.critter.NAME, tk_version), parent=self.root)
+        self.root.after(10, self.move_about)            # showinfo() only returns when you close it
+        messagebox.showinfo(ABOUT_TITLE, about_text(self.critter.NAME, tk_version), parent=self.root)
 
     def show_update_result(self):
         """tk thread: show what the update check found."""
@@ -568,23 +609,26 @@ class DeskCritter:
         else:
             messagebox.showinfo("Check for updates", text, parent=self.root)
 
-    def set_hover(self, on):
-        self.hover = on
-
     def keep_on_top(self):
         # Clicking the taskbar can push us behind it; re-assert every 2 s.
         self.root.attributes("-topmost", True)
         self.root.lift()
         self.root.after(2000, self.keep_on_top)
 
+    def move_about(self, tries=100):
+        """The system opens it in the middle of the screen: put it next to the critter, as soon as it is there."""
+        def place(size):
+            return critter_panel.place(self.panel.critter_box(), size, plat.virtual_screen(self.root), ABOUT_GAP)
+
+        if not plat.move_dialog(ABOUT_TITLE, place) and tries > 1:
+            self.root.after(10, lambda: self.move_about(tries - 1))
+
     def on_enter(self, _e):
         self.set_hover(True)
         self.look()
 
-    def drag_start(self, e):
-        self.look()                              # something may have come in while the mouse was here
-        self.drag_from = (e.x_root - self.root.winfo_x(), e.y_root - self.root.winfo_y())
-        self.dragged = False
+    def set_hover(self, on):
+        self.hover = on
 
     def drag_move(self, e):
         if self.drag_from:
@@ -593,42 +637,31 @@ class DeskCritter:
             self.root.geometry(f"+{e.x_root - dx}+{e.y_root - dy}")
             self.dragged = True
 
+    def drag_start(self, e):
+        self.look()                              # something may have come in while the mouse was here
+        self.drag_from = (e.x_root - self.root.winfo_x(), e.y_root - self.root.winfo_y())
+        self.dragged = False
+
+    def show_menu(self, e):
+        offline = self.source_vars["printer"].get() and self.signals.offline
+        self.sources_menu.entryconfigure(list(SOURCE_NAMES).index("printer"),
+                                         label=SOURCE_NAMES["printer"] + (" (not connected)" if offline else ""))
+        try:
+            self.menu.tk_popup(e.x_root, e.y_root)
+        finally:
+            self.menu.grab_release()
+
     def drag_end(self, _e):
         if self.drag_from and self.dragged:     # a plain click doesn't count as a move
             self.settings["position"] = [self.root.winfo_x(), self.root.winfo_y()]
             save_settings(self.settings)
         self.drag_from = None
 
-    def show_menu(self, e):
-        try:
-            self.menu.tk_popup(e.x_root, e.y_root)
-        finally:
-            self.menu.grab_release()
-
     # ---------- sources ----------
     def watcher_arguments(self, key):
         if key == "printer":
             return ["tools/critter_printer.py", "--child"]
         return ["tools/critter_watch.py", self.settings.get("exports_folder") or "", "-r", "--child"]
-
-    def toggle_source(self, key):
-        """Menu: Sources. Claude is only listened to or not; the others are programs of ours that run or not."""
-        on = bool(self.source_vars[key].get())
-        now = time.monotonic()
-        if key == "claude":
-            self.signals.follow(critter_signals.CLAUDE, on)
-        elif not on:
-            self.watchers[key].stop(now)
-            if key == "printer":
-                self.signals.job = self.signals.hot_at = None      # nobody is watching it any more
-        elif key == "exports" and not self.settings.get("exports_folder"):
-            self.source_vars[key].set(False)
-            self.choose_exports_folder()          # switches it on
-            return
-        else:
-            self.asked[key] = now
-            self.watchers[key].start(now)
-        self.remember_source(key, on)
 
     def remember_source(self, key, on):
         self.source_vars[key].set(on)
@@ -649,6 +682,27 @@ class DeskCritter:
         self.watchers["exports"].stop(now)
         self.watchers["exports"].start(now)
         self.remember_source("exports", True)
+
+    def toggle_source(self, key):
+        """Menu: Sources. Claude is only listened to or not; the others are programs of ours that run or not."""
+        on = bool(self.source_vars[key].get())
+        now = time.monotonic()
+        if key == "printer":
+            self.signals.offline = False          # not known (any more), until its watcher tells us
+        if key == "claude":
+            self.signals.follow(critter_signals.CLAUDE, on)
+        elif not on:
+            self.watchers[key].stop(now)
+            if key == "printer":
+                self.signals.job = self.signals.hot_at = None      # nobody is watching it any more
+        elif key == "exports" and not self.settings.get("exports_folder"):
+            self.source_vars[key].set(False)
+            self.choose_exports_folder()          # switches it on
+            return
+        else:
+            self.asked[key] = now
+            self.watchers[key].start(now)
+        self.remember_source(key, on)
 
     def check_sources(self, now):
         """About once a second: is every watcher still running? If one has given up, switch it off and say why."""

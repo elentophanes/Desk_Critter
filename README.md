@@ -48,6 +48,8 @@ although the Mac version has been tested in v2.x.
   **3D printer** and **Exports** (a folder where OpenSCAD or your slicer saves files) run in the background, without a window, and
   stop when the critter stops. Your own scripts are always heard.
 - **Choose your critter** from the right-click **Critter** menu. It switches straight away and is remembered.
+- **Choose its size** with **Critter ▸ Size**: 100, 150, 200 or 300 %, for example to follow a 3D print from across the room.
+  It changes straight away, stays standing where it was, and is remembered, also when you choose another critter.
 - **Attention alert:** when something needs you, the critter gets red eyes, switches to its alert colours, bounces,
   waves fast and plays its own alert sound (meow, "whoo … whooo", beep-boop, buzzer or boing). After about 30 seconds
   it calms down: the bouncing stops, the red eyes and colours stay until you have seen it.
@@ -91,6 +93,9 @@ How the critter finds out (more in the sections below):
 
 The 3D printer also shows your print, if `critter_printer.py` is [watching your printer](#a-bambu-lab-3d-printer-critter_printerpy):
 the bed glows while it heats and stays orange while it is hot (from 40 °C, also after the print; grey means that it is no longer hot to touch), the figure behind the window grows with the layers, and it gets a face when the print has finished.
+The figure has the colour of the filament in use, with a light edge if it would otherwise be hard to see. With several colours, all of it
+takes the current one. It is purple if the printer doesn't know the colour: for example a spool without an RFID tag whose type and colour you
+haven't set on the printer or in Bambu Studio.
 Once you have seen that (hover or click), the window is empty until the next print.
 At the bottom of the **Critter ▸** menu you choose how it prints: the bed moves down (CoreXY printers such as the P1S and X1) or the
 head moves up (such as the A1).
@@ -161,7 +166,7 @@ py tools\install.py --startup
 
 This installs the newest version tag into `%USERPROFILE%\Tools\Desk_Critter` and creates a
 **Desk Critter** shortcut in your Startup folder, so it starts each time you sign in.
-Add a tag to pick a version (`py tools\install.py v3.5`) or `--dest D:\Somewhere` for another folder.
+Add a tag to pick a version (`py tools\install.py v3.6`) or `--dest D:\Somewhere` for another folder.
 
 Before copying anything, `install.py` checks that the tag is signed by the maintainer's key and refuses it
 otherwise (see [Verify your copy](#verify-your-copy)). Tags before v3.2 aren't signed; to install one, add
@@ -221,7 +226,7 @@ replace those files too, so always compare with a source the tamperer can't chan
 cd "$HOME\Documents\Desk_Critter"   # your repo folder
 git remote -v                        # must show https://github.com/elentophanes/Desk_Critter.git
 git fetch --tags
-git -c gpg.ssh.allowedSignersFile=.github/allowed_signers -c gpg.ssh.program=ssh-keygen verify-tag v3.5
+git -c gpg.ssh.allowedSignersFile=.github/allowed_signers -c gpg.ssh.program=ssh-keygen verify-tag v3.6
 ```
 
 Good result (the fingerprint must be exactly the one in the table above):
@@ -235,7 +240,7 @@ the maintainer's. Don't run or install it; please report it (see [SECURITY.md](S
 ### If you downloaded a ZIP
 
 Download all three files for the version from the
-[Releases page](https://github.com/elentophanes/Desk_Critter/releases): `Desk_Critter-v3.5.zip`,
+[Releases page](https://github.com/elentophanes/Desk_Critter/releases): `Desk_Critter-v3.6.zip`,
 `SHA256SUMS` and `SHA256SUMS.minisig`. Then check the signature first, then the ZIP.
 
 **Windows** (PowerShell, in the folder with the three files). Install minisign once with
@@ -247,7 +252,7 @@ minisign -Vm SHA256SUMS -P RWTM6pijKLU/GohkVvpcjRJVNVfF11xmboP51RVPN2KNBWw1AZHBb
 
 # 2. Does the ZIP match SHA256SUMS?
 $want = (Get-Content SHA256SUMS -Raw).Split(' ')[0]
-$have = (Get-FileHash Desk_Critter-v3.5.zip -Algorithm SHA256).Hash
+$have = (Get-FileHash Desk_Critter-v3.6.zip -Algorithm SHA256).Hash
 if ($want -and $have -and ($have -eq $want)) { "OK: the ZIP matches" } else { "NOT OK: file missing or checksum different - don't use this ZIP" }
 ```
 
@@ -258,8 +263,8 @@ minisign -Vm SHA256SUMS -P RWTM6pijKLU/GohkVvpcjRJVNVfF11xmboP51RVPN2KNBWw1AZHBb
 shasum -a 256 -c SHA256SUMS          # Linux: sha256sum -c SHA256SUMS
 ```
 
-Good results: `Signature and comment signature verified` with `Trusted comment: Desk Critter v3.5 SHA256SUMS`,
-then `OK: the ZIP matches` (Windows) or `Desk_Critter-v3.5.zip: OK` (macOS).
+Good results: `Signature and comment signature verified` with `Trusted comment: Desk Critter v3.6 SHA256SUMS`,
+then `OK: the ZIP matches` (Windows) or `Desk_Critter-v3.6.zip: OK` (macOS).
 If either check fails, or a command says it can't find a file, don't unpack the ZIP; download it again from the Releases page, and if it still
 fails, please report it (see [SECURITY.md](SECURITY.md)).
 
@@ -509,7 +514,11 @@ pyw tools\critter_printer.py            # no console window (stop it in Task Man
 - If you choose **Sources ▸ 3D printer** before the setup, it switches itself off again and shows you the command to run.
 - It only reads. It can't start, pause, stop or change anything on the printer.
 - It has to be running to notice something. If a print finishes during a lost connection, you hear about it on reconnecting.
-- A lost connection isn't an alert: the printer may simply be off. The dot goes away after 10 minutes.
+- A lost connection isn't an alert: the printer may simply be off. The **Sources** menu then says **3D printer (not connected)**,
+  and the dot goes away after 10 minutes.
+- **No answer, although the printer is on?** Too many programs may be connected to it. Close extra Bambu Studio windows, then
+  switch **Sources ▸ 3D printer** off and on: that tries again at once. By itself, the critter tries once more after 5 seconds, and
+  then waits 1 to 10 minutes between attempts.
 - Only one runs at a time. If you run it yourself, the critter's own one waits until yours has stopped.
 - Tested with a P1S on Windows. Other models may report some things differently.
 
@@ -558,7 +567,7 @@ If Settings → Developer shows an error, try the full path to Python instead of
 
 ## macOS
 
-The Mac version was tested on a real Mac up to v2.4. Versions 3.0 to 3.5 have not been retested on a Mac yet, so treat them as untested there, and please report anything that doesn't work.
+The Mac version was tested on a real Mac up to v2.4. Versions 3.0 to 3.6 have not been retested on a Mac yet, so treat them as untested there, and please report anything that doesn't work.
 
 ### Prerequisites
 
@@ -588,7 +597,7 @@ cd Desk_Critter
 Or download a release ZIP with `SHA256SUMS` and `SHA256SUMS.minisig` from the
 [Releases page](https://github.com/elentophanes/Desk_Critter/releases), check it
 (see [Verify your copy](#verify-your-copy)), unpack it, and `cd` into the unpacked folder,
-e.g. `cd ~/Downloads/Desk_Critter-v3.5`. GitHub Desktop works too.
+e.g. `cd ~/Downloads/Desk_Critter-v3.6`. GitHub Desktop works too.
 
 ### Run it
 
@@ -750,7 +759,7 @@ add `--force` to overwrite it anyway, e.g. `py tools\make_sounds.py owl --force`
 | **Check for updates…** says the secure connection could not be verified | Check the PC's date and time first. Antivirus software or a company network that inspects traffic can cause it too. In v3.3 the message was "No connection to GitHub", also when only an old certificate in Windows was to blame; that is fixed in v3.4. |
 | The Windows notification pop-up covers the critter | Drag the critter somewhere clear of the pop-up; it stays there. |
 | A critter is missing from the menu | It has an error or misses `NAME`, `COLOURS` or `draw()`. See `desk_critter.log`. |
-| The critter is the wrong size | Change `SCALE` near the top of `desk_critter.pyw` (e.g. `0.8` is bigger) and restart. |
+| The critter is too small | Right-click → **Critter ▸ Size**. |
 | You don't want a log | Set `DEBUG_LOG = False` near the top of `desk_critter.pyw` and restart. The log never takes more than about half a megabyte. |
 | The bubble shows messages you'd rather keep private (e.g. while sharing your screen) | It only appears when you hover over or click the critter. **Clear alert** in the right-click menu clears everything without showing it. |
 | macOS: "DEPRECATION WARNING: The system version of Tk is deprecated", then it stops | You are on Apple's Python 3.9. Install Python 3 from python.org, quit and reopen Terminal. |
@@ -769,9 +778,9 @@ add `--force` to overwrite it anyway, e.g. `py tools\make_sounds.py owl --force`
 - **Taskbar flash (backup, v1.3):** a hidden shell-hook window listens for `HSHELL_FLASH` from `claude.exe`.
   Claude doesn't flash every time, which is why notifications became the main trigger.
 
-Settings (size, speeds, sound, logging, default critter) are constants at the top of `desk_critter.pyw`.
+Settings (speeds, sound, logging, default critter) are constants at the top of `desk_critter.pyw`.
 Each critter's colours are at the top of its own file in `critters/`.
-Your chosen critter and position are saved in `desk_critter_settings.json` (git-ignored).
+Your chosen critter, its size and its position are saved in `desk_critter_settings.json` (git-ignored).
 With `DEBUG_LOG = True` events are written to `desk_critter.log` (git-ignored).
 
 ## Files
@@ -828,6 +837,7 @@ With `DEBUG_LOG = True` events are written to `desk_critter.log` (git-ignored).
 
 | Tag | Change |
 |---|---|
+| v3.6 | **Size:** choose 100, 150, 200 or 300 % in the **Critter ▸** menu. The figure in the **3D printer** critter has the colour of the filament in use, with a light edge if it would be hard to see. If the printer doesn't answer, there is a second attempt after 5 seconds, and the **Sources ▸** menu says "(not connected)". **About** opens next to the critter |
 | v3.5 | **3D printer:** watches a Bambu Lab printer on your own network, read-only: a working dot while it prints, green eyes when it has finished and when the print is ready to remove, an alert when it pauses or fails. A sixth critter, the **3D printer**, shows the print growing. **Sources** in the right-click menu chooses what the critter listens to, and can watch your printer and an exports folder in the background. Claude Code hooks no longer lose events with special characters, or events written at the same moment |
 | v3.4 | **Who wants you?** Hover over the critter: a small bubble shows who has finished or needs you, with the message. **What did I miss?** in the right-click menu shows the last ten messages. Claude and your scripts are tracked separately, so nothing gets lost, and each has its own working dot in a fixed place. Alerts calm down after about 30 seconds, but keep their colours, now with red eyes for every critter. **Check for updates** works again when Windows holds an expired certificate |
 | v3.3 | **OpenSCAD:** `tools/critter_scad.py` renders models (several files, formats, Customizer parameter sets) with working dots, then green eyes, or an alert with OpenSCAD's first error; `tools/critter_watch.py` waves when an exported file has been written. Only one critter runs at a time. `critter_run` finds programs only on `PATH` on Windows and quotes batch files more safely |

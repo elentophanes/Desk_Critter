@@ -173,7 +173,7 @@ def ask(field, old=""):
 
 # ---------------- commands ----------------
 def run_test(source, details):
-    print("Connecting, this can take half a minute ...", flush=True)
+    print("Connecting, this can take up to a minute ...", flush=True)
     return SOURCES[source]["test"](details)
 
 

@@ -32,17 +32,17 @@ published, they can't be moved to other code or deleted.
 
 Because the ZIP is made from the signed tag, you can make it again and compare. This checks the ZIP without
 relying on the minisign signature at all. You need Git, plus `ssh-keygen` for the tag check (included with
-Windows 10/11 and macOS). Replace `v3.5` with the version you downloaded, and run this in the folder that holds
-the downloaded `Desk_Critter-v3.5.zip`.
+Windows 10/11 and macOS). Replace `v3.6` with the version you downloaded, and run this in the folder that holds
+the downloaded `Desk_Critter-v3.6.zip`.
 
 **Windows (PowerShell):**
 
 ```powershell
 git clone https://github.com/elentophanes/Desk_Critter dc-rebuild
-git -C dc-rebuild -c gpg.ssh.allowedSignersFile=.github/allowed_signers -c gpg.ssh.program=ssh-keygen verify-tag v3.5
-git -C dc-rebuild -c core.autocrlf=false archive --format=zip --prefix=Desk_Critter-v3.5/ -o ..\rebuilt.zip v3.5
+git -C dc-rebuild -c gpg.ssh.allowedSignersFile=.github/allowed_signers -c gpg.ssh.program=ssh-keygen verify-tag v3.6
+git -C dc-rebuild -c core.autocrlf=false archive --format=zip --prefix=Desk_Critter-v3.6/ -o ..\rebuilt.zip v3.6
 
-Expand-Archive Desk_Critter-v3.5.zip -DestinationPath released
+Expand-Archive Desk_Critter-v3.6.zip -DestinationPath released
 Expand-Archive rebuilt.zip -DestinationPath rebuilt
 git -c core.autocrlf=false diff --no-index --stat released rebuilt
 if ($LASTEXITCODE -eq 0) { "SAME: the release ZIP matches the signed tag" } else { "DIFFERENT: don't use this ZIP" }
@@ -52,10 +52,10 @@ if ($LASTEXITCODE -eq 0) { "SAME: the release ZIP matches the signed tag" } else
 
 ```bash
 git clone https://github.com/elentophanes/Desk_Critter dc-rebuild
-git -C dc-rebuild -c gpg.ssh.allowedSignersFile=.github/allowed_signers -c gpg.ssh.program=ssh-keygen verify-tag v3.5
-git -C dc-rebuild -c core.autocrlf=false archive --format=zip --prefix=Desk_Critter-v3.5/ -o ../rebuilt.zip v3.5
+git -C dc-rebuild -c gpg.ssh.allowedSignersFile=.github/allowed_signers -c gpg.ssh.program=ssh-keygen verify-tag v3.6
+git -C dc-rebuild -c core.autocrlf=false archive --format=zip --prefix=Desk_Critter-v3.6/ -o ../rebuilt.zip v3.6
 
-unzip -q Desk_Critter-v3.5.zip -d released
+unzip -q Desk_Critter-v3.6.zip -d released
 unzip -q rebuilt.zip -d rebuilt
 git -c core.autocrlf=false diff --no-index --stat released rebuilt \
   && echo "SAME: the release ZIP matches the signed tag" || echo "DIFFERENT: don't use this ZIP"

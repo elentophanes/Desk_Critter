@@ -71,7 +71,7 @@ class Var:
 
 tk = types.ModuleType("tkinter")
 tk.Tk = tk.Canvas = tk.Menu = Widget
-tk.StringVar = tk.BooleanVar = Var
+tk.StringVar = tk.BooleanVar = tk.IntVar = Var
 labels = []                                   # the texts in the bubble or list that was opened last
 
 
@@ -348,6 +348,27 @@ now = 1_800_000_000
 check("today: only the time; earlier: the day too",
       len(panel.when(now, now)) == 5 and len(panel.when(now - 3 * 86400, now)) > 6)
 
+# ---------- About ----------
+c = critter()
+shown, moved, ready = [], [], [False, False, True]           # the window isn't there at once
+tk.messagebox = types.SimpleNamespace(showinfo=lambda title, text, parent: shown.append((title, text)))
+dc.plat.move_dialog = lambda title, place: ready[0] and moved.append((title, place((400, 300)))) is None or ready.pop(0)
+c.panel.critter_box = lambda: (1790, 900, 1910, 1000)
+c.root.timers.clear()
+c.menu.commands["About Desk Critter…"]()
+while c.root.timers and len(c.root.timers) < 50:
+    c.root.timers.pop(0)[1]()
+check("About: the version and the licence", len(shown) == 1 and dc.VERSION in shown[0][1] and "PolyForm" in shown[0][1], shown)
+check("moved next to the critter with some space, once it is open", moved == [(shown[0][0], (1920 - 400, 900 - dc.ABOUT_GAP - 300))], moved)
+check("and then left alone", c.root.timers == [], c.root.timers)
+dc.plat.move_dialog, tries = (lambda title, place: False), 0
+c.move_about()
+while c.root.timers and tries < 500:
+    c.root.timers.pop(0)[1]()
+    tries += 1
+check("never found: it stops looking", 50 < tries < 150, tries)
+check("at the top of the screen it goes below the critter", panel.place((0, 10, 100, 110), (300, 100), screen, 30) == (0, 140))
+
 # ---------- menu ----------
 c = critter()
 c.settings["mute"] = True
@@ -373,6 +394,98 @@ check("Test > Working", state(c) == " working")
 [command for ms, command in c.root.timers if ms == 8000][0]()
 run(c)
 check("and it ends after 8 seconds", state(c) == "")
+
+# ---------- size ----------
+SCREEN = dc.plat.virtual_screen(None)
+FEET = dc.FEET_X, dc.FEET_Y
+
+
+def start_with(**settings):
+    """A critter that finds these settings, in a window that remembers where it is."""
+    real = Widget.geometry if hasattr(Widget, "geometry") else None
+    places = []
+    Widget.geometry = lambda self, text=None: places.append(text)
+    dc.save_settings({**saved(), "size": None, "position": None, **settings})
+    c = critter()
+    if real is None:
+        del Widget.geometry
+    c.root.geometry = places.append
+    c.root.winfo_x = lambda: where(c)[0]
+    c.root.winfo_y = lambda: where(c)[1]
+    c.places = places
+    return c
+
+
+def saved():
+    return dc.load_settings()
+
+
+def feet(c):
+    x, y, _w, _h = where(c)
+    return x + FEET[0] * c.s, y + FEET[1] * c.s
+
+
+def where(c):
+    """(x, y, width, height)"""
+    size, x, y = next(text for text in reversed(c.places) if text and "x" in text).split("+")
+    return (int(x), int(y), *map(int, size.split("x")))
+
+
+def choose_size(c, size):
+    c.size_var.set(size)
+    c.resize()
+
+
+def on_screen(c):
+    x, y, w, h = where(c)
+    return x >= SCREEN[0] and SCREEN[1] <= y and x + w <= SCREEN[2] and SCREEN[3] >= y + h
+
+
+c = start_with()
+normal = where(c)
+check("at first 100 %, as large as before", c.size == 100 and normal[2:] == (int(228 * .55), int(170 * .55)), normal)
+c.canvas.config = lambda **k: c.__dict__.update(canvas_size=(k["width"], k["height"]))
+for size in dc.SIZES[1:]:
+    choose_size(c, size)
+    x, y, w, h = where(c)
+    check(f"{size} %: window, canvas and drawing all follow", abs(w - normal[2] * size / 100) <= 3 and c.canvas_size == (w, h) and c.painter.s == c.s
+          and abs(c.s - dc.SCALE * size / 100) < 1e-9, (w, h, c.canvas_size, c.painter.s))
+    check("    in the corner it stays in the corner", (x + w, y + h) == (normal[0] + normal[2], normal[1] + normal[3]) and not saved()["position"], where(c))
+    check("    remembered", critter().size == size and saved()["size"] == size, saved())
+c.switch_critter("owl")
+check("another look keeps the size", c.size == 300 and critter(name="owl").size == 300)
+choose_size(c, 100)
+check("and back to 100 %: exactly where it was", where(c) == normal, where(c))
+c = start_with(position=[800, 500])
+stood = feet(c)
+for size in (*dc.SIZES, 100):
+    choose_size(c, size)
+    now_at = feet(c)
+    check(f"dragged somewhere, {size} %: its feet stay where they are", max(abs(a - b) for a, b in zip(stood, now_at)) <= 2.5 and on_screen(c)
+          and saved()["position"] == list(where(c)[:2]), (stood, now_at))
+for name, spot in (("top left", [0, 0]), ("bottom right", [1920 - normal[2], 1080 - normal[3]])):
+    c = start_with(position=spot)
+    choose_size(c, 300)
+    check(f"{name} at 300 %: completely on the screen", on_screen(c), where(c))
+    again = start_with(size=300, position=saved()["position"])
+    check("    and in the same place after a restart", where(again) == where(c), (where(again), where(c)))
+c = start_with(size=300, position=[1800, 1000])
+check("a remembered place where it doesn't fit: the corner", on_screen(c) and where(c)[0] + where(c)[2] == normal[0] + normal[2], where(c))
+check("a wrong size in the settings file: 100 %", all(start_with(size=wrong).size == 100 for wrong in (None, 0, -150, 120, 1e9, "200", True, [200], {})))
+c = start_with()
+tell(c, ("done", CODE))
+c.on_enter(None)
+opened = c.panel.visible
+choose_size(c, 200)
+check("an open bubble closes: it was next to the old size", opened and not c.panel.visible)
+tell(c, ("busy", CODE), ("help", "run-1"))
+check("signals work as before", state(c) == "alert working", state(c))
+menus = []
+Widget.add_radiobutton = lambda self, label, **k: menus.append(label)
+critter()
+del Widget.add_radiobutton
+check("the menu offers all sizes", [label for label in menus if label.endswith("%")] == [f"{size} %" for size in dc.SIZES], menus)
+start_with()                                  # 100 % in the corner again
 
 # ---------- sources ----------
 class FakeWatcher:
@@ -434,6 +547,40 @@ choose(c, "printer", False)
 check("(the bed was hot)", hot)
 check("taking the tick away stops it, and empties the window", c.watchers["printer"].did[-1] == "stop" and c.signals.job is None and c.signals.hot_at is None)
 tell(c, ("end", "printer"))
+
+
+
+def connection(c, text):
+    c.on_event("tick", "printer", text)
+    run(c)
+
+
+def printer_label(c):
+    """Open the menu; the text of the 3D printer in Sources."""
+    changed = []
+    c.sources_menu.entryconfigure = lambda index, label: changed.append((index, label))
+    c.show_menu(types.SimpleNamespace(x_root=5, y_root=5))
+    return changed[0][1] if [i for i, _ in changed] == [list(dc.SOURCE_NAMES).index("printer")] else changed
+
+
+sounds.clear()
+connection(c, cs.OFFLINE)
+check("the printer is switched off in Sources: nothing about its connection", printer_label(c) == "3D printer", printer_label(c))
+choose(c, "printer", True)
+check("just switched on: not known yet, so nothing", printer_label(c) == "3D printer", printer_label(c))
+connection(c, cs.OFFLINE)
+check("it can't be reached: the menu says so", printer_label(c) == "3D printer (not connected)", printer_label(c))
+check("without an alert, a sound or a dot", state(c) == "" and sounds == [], (state(c), sounds))
+connection(c, cs.ONLINE)
+check("connected again: gone from the menu", printer_label(c) == "3D printer", printer_label(c))
+connection(c, cs.OFFLINE)
+c.watchers["printer"].answer = "failed"
+run(c, 2)
+check("the watcher has given up: off, so no 'not connected'", printer_label(c) == "3D printer" and not ticks(c)["printer"], printer_label(c))
+c.signals.seen()
+choose(c, "printer", True)
+check("and on again: not known yet", printer_label(c) == "3D printer", printer_label(c))
+choose(c, "printer", False)
 
 folders[:] = [""]
 choose(c, "exports", True)
@@ -607,9 +754,10 @@ for ms, step in sorted(c.root.timers, key=lambda timer: timer[0]):
 heights = [lines for lines, _face in seen]
 check("Test > Printing: the figure grows from nothing to finished", heights[:2] == [0, 0] and heights == sorted(heights) and heights[-1] == printer.LINES
       and len(set(heights)) == printer.LINES + 1, heights)
-gaps = [(scale, bob) for scale in (dc.SCALE * dpi / 100 for dpi in range(100, 301, 5)) for bob in range(-20, 1) for low, high in zip(stripes, stripes[1:])
+scales = sorted({dc.SCALE * dpi / 100 * size / 100 for dpi in range(100, 301, 5) for size in dc.SIZES})
+gaps = [(scale, bob) for scale in scales for bob in range(-20, 1) for low, high in zip(stripes, stripes[1:])
         if round((max(y for _x, y in high) + bob / 10) * scale) <= round((min(y for _x, y in low) + bob / 10) * scale)]
-check("no gaps between its lines, at any display scale and while it sways", len(stripes) == printer.LINES and not gaps, gaps)
+check("no gaps between its lines, at any size and display scale, and while it sways", len(stripes) == printer.LINES and not gaps, gaps)
 check("it gets its face only at the end", [face for _lines, face in seen].index(True) == len(seen) - 1, seen)
 check("and the critter waves", state(c) == "done", state(c))
 c.look()
@@ -620,6 +768,50 @@ tell(c, ("busy", "printer"))
 was = len(c.root.timers)
 c.test_printing()
 check("the test doesn't start during a real print", len(c.root.timers) == was)
+
+# ---------- the figure in the colour of the filament ----------
+def coloured(colour, grown=.5, done=False, alert=False, t=0.0):
+    """(edge lines, the two colours of its lines, colour of the face or None)"""
+    p = Shapes()
+    job = types.SimpleNamespace(grown=grown, doing="", colour=colour)
+    f = types.SimpleNamespace(t=t, wave=0, blink=False, alert=alert, done=done, hover=False, job=job)
+    printer.draw(p, f, printer.COLOURS["alert" if alert else "normal"])
+    edge = [pts for c, pts in p.polys if c == printer.EDGE]
+    lines = [c for c, pts in p.polys if len(pts) == 4 and c != printer.EDGE]
+    face = {c for _x, c, _y, size in p.ovals if size == 8 and c in (printer.LIGHT_FACE, "#2B2B2B")}
+    return len(edge), lines[:2], face.pop() if face else None
+
+
+DARK_FACE, half_way = "#2B2B2B", printer.printed_lines(.5)
+check("unknown colour: the figure as always", coloured("") == (0, [PURPLE_PRINT, mix(PURPLE_PRINT, "#000000", .1)], None), coloured(""))
+check("black: a light edge, lighter lines", coloured("#000000") == (half_way, ["#000000", "#333333"], None), coloured("#000000"))
+check("    finished: a light face", coloured("#000000", 1, True) == (printer.LINES, ["#000000", "#333333"], printer.LIGHT_FACE), coloured("#000000", 1, True))
+check("white: no edge, a dark face", coloured("#FFFFFF", 1, True) == (0, ["#FFFFFF", mix("#FFFFFF", "#000000", .1)], DARK_FACE), coloured("#FFFFFF", 1, True))
+check("dark red: an edge, also on the green window", coloured("#9D2235")[0] == half_way and coloured("#9D2235", 1, True)[::2] == (printer.LINES, printer.LIGHT_FACE))
+check("green: an edge only once the window is green too", coloured("#00AE42")[0] == 0 and coloured("#00AE42", 1, True)[::2] == (printer.LINES, DARK_FACE),
+      (coloured("#00AE42"), coloured("#00AE42", 1, True)))
+check("the edge doesn't come and go while the window pulses",
+      all(len({coloured(colour, 1, True, t=i / 30)[0] for i in range(60)}) == 1 for colour in ("#000000", "#9D2235", "#00AE42", "#FF7A45", "#808080", "")))
+check("an alert keeps its own colours", coloured("#9D2235", alert=True) == coloured("", alert=True) and coloured("", alert=True)[1][0] == printer.COLOURS["alert"]["print"])
+check("nothing printed yet: no edge either", coloured("#000000", 0)[0] == 0)
+unclear = []
+for red in range(0, 256, 15):
+    for green in range(0, 256, 15):
+        for blue in range(0, 256, 15):
+            colour = f"#{red:02X}{green:02X}{blue:02X}"
+            for done, behind in ((False, printer.COLOURS["normal"]["window"]), (True, mix(printer.COLOURS["normal"]["window"], dc.critters._painter.DONE_DIM, .525))):
+                edge, _lines, face = coloured(colour, 1, done)
+                if printer.contrast(printer.EDGE if edge else colour, behind) < printer.CLEAR or printer.contrast(face, colour) < printer.CLEAR:
+                    unclear.append((colour, done))
+check("every colour can be told from the window, and its face from the figure", not unclear, (len(unclear), unclear[:5]))
+c = critter(name="printer")
+tell(c, ("busy", "printer"))
+c.on_event("tick", "printer", "50% layer 5 of 10, printing, filament #9D2235, bed hot, 55.0 °C")
+seen_jobs, real_draw = [], printer.draw
+printer.draw = lambda p, f, col: seen_jobs.append(f.job.colour) or real_draw(p, f, col)
+run(c, 1)
+printer.draw = real_draw
+check("the critter draws it in the colour the printer gave", seen_jobs and seen_jobs[-1] == "#9D2235", seen_jobs[-1:])
 
 # ---------- the computer sleeps for three hours: the clock jumps between two frames ----------
 c = critter(name="printer")

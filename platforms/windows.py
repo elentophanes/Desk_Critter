@@ -151,6 +151,10 @@ user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
 user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
 user32.GetForegroundWindow.restype = wintypes.HWND
 user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+user32.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
+user32.FindWindowExW.restype = wintypes.HWND
+user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
 kernel32.GetModuleHandleW.restype = wintypes.HMODULE
 kernel32.OpenProcess.restype = wintypes.HANDLE
 kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD,
@@ -183,6 +187,19 @@ def process_name(hwnd):
     except Exception:
         pass
     return ""
+
+
+def move_dialog(title, place):
+    hwnd = None
+    while hwnd := user32.FindWindowExW(None, hwnd, "#32770", title):        # the class of every message box
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        r = wintypes.RECT()
+        if pid.value == os.getpid() and user32.GetWindowRect(hwnd, ctypes.byref(r)):
+            x, y = place((r.right - r.left, r.bottom - r.top))
+            user32.SetWindowPos(hwnd, -1, x, y, 0, 0, 0x0011)               # HWND_TOPMOST; SWP_NOSIZE | SWP_NOACTIVATE
+            return True
+    return False
 
 
 def claude_in_front():

@@ -4,6 +4,23 @@ All notable changes to Desk Critter. Versions are `major.minor`, and the minor n
 (3.9, 3.10, 3.11). Releases from v3.2 on are signed: see [Verify your copy](README.md#verify-your-copy) and
 [RELEASING.md](RELEASING.md).
 
+## Unreleased
+
+## v3.6 (2027-01-02)
+
+### Added
+- **Critter ▸ Size**: 100, 150, 200 or 300 %. It changes straight away and is remembered, so you no longer have to edit `SCALE`.
+- The figure in the **3D printer** critter has the colour of the filament in use, if the printer knows it (an AMS, or the external spool if you
+  have set its type and colour). Filament that would be hard to see gets a light edge. Nothing new is asked of the printer: the colour is in
+  the status it already sent. The events file gives it too, for example `35% layer 2 of 5, printing, filament #9D2235, bed hot, 55.0 °C`.
+
+### Changed
+- **About Desk Critter…** opens next to the critter and stays on top, instead of in the middle of the screen (Windows).
+- **Sources ▸ 3D printer** says "(not connected)" while the printer can't be reached. It is still no alert: the printer may simply be off.
+- If the printer doesn't answer at all, `critter_printer.py` and `critter_setup.py` try once more after 5 seconds, because the next
+  attempt often works. After that, the watcher waits 1 to 10 minutes between attempts, as before.
+- The message for "no answer" also says that too many programs may be connected to the printer, and what to do about it.
+
 ## v3.5 (2026-12-26)
 
 ### Added

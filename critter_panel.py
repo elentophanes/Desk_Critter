@@ -42,15 +42,15 @@ def row_list(signals, now=None):
     return [(s.kind, LABELS[s.source], short(s.text) or WORDS[s.kind], when(s.clock, now)) for s in signals]
 
 
-def place(critter, size, screen):
+def place(critter, size, screen, gap=GAP):
     """Top left corner for a window of this size: centred above the critter, or below it if there is no room,
     and always on the screen. critter and screen: (left, top, right, bottom)."""
     left, top, right, bottom = critter
     width, height = size
     x = min(max((left + right - width) // 2, screen[0]), screen[2] - width)
-    y = top - GAP - height
+    y = top - gap - height
     if screen[1] > y:
-        y = min(bottom + GAP, screen[3] - height)
+        y = min(bottom + gap, screen[3] - height)
     return x, y
 
 
