@@ -28,6 +28,7 @@ import math
 # Shared design box: x 226..454, y 80..250
 OX, OY = 226, 80
 DW, DH = 228, 170
+FEET_X, FEET_Y = 340 - OX, 242 - OY      # where every critter stands, from the top left corner of the box
 
 DONE_EYE = "#3CCB5A"      # green eyes when something has finished (f.done)
 ALERT_EYE = "#D0021B"     # red eyes when something needs you (f.alert)

@@ -20,6 +20,8 @@ The contract (what desk_critter.pyw calls):
                               returns the background colour the canvas must use
     style_panel(window)       make the small message window borderless and on top, without taking the focus
     PANEL_FONT                (font family, size) for that window
+    move_dialog(title, place) move our own open message box to place((width, height)) -> (x, y), and keep it on top;
+                              False if it isn't open yet. Where that can't be done: True, and it stays where it is
     work_area(root)           (left, top, right, bottom) of the screen minus taskbar/Dock
     virtual_screen(root)      (left, top, right, bottom) of all monitors together
     play_chime()              the alert sound
@@ -173,19 +175,27 @@ def style_panel(window):
     window.attributes("-topmost", True)
 
 
+def move_dialog(title, place):
+    return True
+
+
 def work_area(root):
     return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight() - 48
-
-
-def virtual_screen(root):
-    return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
 
 
 def play_chime():
     pass
 
 
+def virtual_screen(root):
+    return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
+
+
 def play_sound(path):
+    return False
+
+
+def claude_in_front():
     return False
 
 
@@ -193,13 +203,9 @@ def warm_up():
     pass
 
 
-def claude_in_front():
+def open_claude():
     return False
 
 
 def start_watchers(on_text, on_flash, poll_seconds=1.5, watch_notifications=True, watch_flash=True):
     log("no notification watcher on this operating system")
-
-
-def open_claude():
-    return False

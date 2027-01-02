@@ -134,7 +134,7 @@ CERTIFICATE = b"made-up certificate for " + SERIAL.encode()
 shown = [CERTIFICATE]
 real_secure = cp.secure
 cp.secure = lambda sock: Plain(sock, shown[0])
-cp.CONNECT_SECONDS, cp.REPORT_SECONDS = 1.0, 1.0
+cp.CONNECT_SECONDS, cp.REPORT_SECONDS, cp.QUICK_SECONDS = 1.0, 1.0, 0.2
 
 
 def attempt(printer, **changes):
@@ -224,13 +224,34 @@ check("nothing listens there: says so", "refuses the connection" in error or "no
 real_connect = socket.create_connection
 
 
-def silent(*a, **k):
-    raise socket.timeout("timed out")
+connects = []                                # when a connection was tried
 
 
-cp.socket.create_connection = silent
+def silent_first(times, problem=socket.timeout):
+    """A printer that doesn't answer the first few connections."""
+    connects.clear()
+
+    def connect(*a, **k):
+        connects.append(time.monotonic())
+        if len(connects) <= times:
+            raise problem("made up")
+        return real_connect(*a, **k)
+
+    cp.socket.create_connection = connect
+
+
+silent_first(99)
 result, error, heard = attempt(None)
-check("printer off: says so", "no answer from 127.0.0.1" in error, error)
+check("printer off: says so", "NoAnswer: no answer from 127.0.0.1" in error, error)
+check("and that too many programs may be connected", "close extra Bambu Studio windows" in error, error)
+check("after two attempts, no more, with a moment in between", len(connects) == 2 and .9 * cp.QUICK_SECONDS <= connects[1] - connects[0], connects)
+silent_first(1)
+result, error, heard = attempt(FakePrinter())
+check("no answer at first, but the second time: it works", bool(result) and len(connects) == 2, (error, connects))
+check("and it logs in only once", [k for k, _ in split(heard)] == [cp.CONNECT, cp.SUBSCRIBE, cp.DISCONNECT], split(heard))
+silent_first(99, ConnectionRefusedError)
+result, error, heard = attempt(None)
+check("a refused connection: no second attempt", "refuses the connection" in error and len(connects) == 1, (error, connects))
 cp.socket.create_connection = real_connect
 
 # ---- reading a report ----
@@ -242,6 +263,79 @@ check("the name of the print isn't kept", "secret" not in str(cp.read_status(ful
 odd = {"print": {"gcode_state": "A\tB\n" + "x" * 99, "layer_num": True, "mc_percent": None, "print_error": [1], "stg_cur": "9" * 50}}
 check("odd values are left out", cp.read_status(odd) == {}, cp.read_status(odd))
 check("no print part: nothing", cp.read_status({"info": 1}) == {} and cp.read_status({"print": 3}) == {})
+
+# ---- the filament ----
+def spool(place, colour="9D2235FF", kind="PLA", **more):
+    return {"id": str(place), "tray_color": colour, "tray_type": kind, "remain": -1, "tag_uid": "secret1", "tray_uuid": "secret2", **more}
+
+
+def ams(now=None, *units, **more):
+    """A report: the slot in use, then (number, spools) for every AMS."""
+    box = {"ams": [{"id": str(number), "chip_id": "secret3", "tray": trays} for number, trays in units]} if units else {}
+    return {"print": {"ams": {**box, **({"tray_now": now} if now is not None else {})}, **more}}
+
+
+four = [spool(0, "000000FF"), spool(1), spool(2, "FFFFFFFF"), spool(3, "00ae42ff")]
+status = cp.read_status(ams("1", (0, four)))
+check("one AMS: the slot in use and the four colours", status == {"slot": 1, "filaments": {0: "#000000", 1: "#9D2235", 2: "#FFFFFF", 3: "#00AE42"}}, status)
+check("the spool's own IDs aren't kept", "secret" not in str(status))
+status = cp.read_status(ams(6, (0, four), (1, [spool(2, "112233FF")]), (128, [spool(0, "445566FF")])))
+check("more than one AMS: numbered as in tray_now", status["slot"] == 6 and status["filaments"][6] == "#112233" and status["filaments"][128] == "#445566", status)
+outside = cp.read_status(ams("254", vt_tray=spool(254, "0A2CA5FF")))
+check("the spool outside the AMS", outside == {"slot": cp.OUTSIDE, "filaments": {cp.OUTSIDE: "#0A2CA5"}}, outside)
+check("without a type it is unknown", cp.read_status(ams("254", vt_tray=spool(254, "00000000", ""))) == {"slot": 254, "filaments": {254: ""}})
+check("an empty slot, which has only its number: nothing", cp.read_status(ams("255", (0, [{"id": "0"}]))) == {"slot": cp.NO_SLOT})
+for colour in ("", "9D2235", "9D2235FF0", "GG2235FF", "#9D2235F", "9D223500", 12345678, [], True, "9D2235FF\n", "٣٣٣٣٣٣FF"):
+    check(f"an odd colour ({ascii(colour)}) is unknown", cp.read_status(ams("0", (0, [spool(0, colour)])))["filaments"] == {0: ""})
+for odd_ams in (None, [], "x", 3, {}, {"tray_now": None}, {"tray_now": True}, {"tray_now": "A2"}, {"ams": None}, {"ams": {}}, {"ams": [None, 3, {}]}, {"ams": [{"id": "0"}]},
+                {"ams": [{"id": "0", "tray": {}}]}, {"ams": [{"id": "0", "tray": [None, "x", {}]}]}, {"ams": [{"id": "x", "tray": four}]}, {"ams": [{"tray": four}]},
+                {"ams": [{"id": "9", "tray": four}]}, {"ams": [{"id": "-1", "tray": four}]}, {"ams": [{"id": "0", "tray": [spool(7)]}]}, {"ams": [{"id": "128", "tray": [spool(1)]}]}):
+    check(f"an odd AMS ({str(odd_ams)[:40]}): nothing, and no error", cp.read_status({"print": {"ams": odd_ams}}) == {}, cp.read_status({"print": {"ams": odd_ams}}))
+check("an odd outside spool: nothing", cp.read_status({"print": {"vt_tray": [1]}}) == {})
+both = cp.merged(cp.read_status(ams("1", (0, four))), cp.read_status(ams(None, (0, [spool(2, "123456FF")]))))
+check("a report with one spool changes only that one", both == {"slot": 1, "filaments": {0: "#000000", 1: "#9D2235", 2: "#123456", 3: "#00AE42"}}, both)
+check("a report without spools keeps them all", cp.merged(both, {"percent": 3}) == {**both, "percent": 3})
+
+
+def filament_ticks(*reports, watcher=None):
+    """The colour in the progress after each report; None for a lost connection, after which the status starts afresh."""
+    w, status, out = watcher or cp.Watcher(), {}, []
+    for at, report in enumerate(reports):
+        if report is None:
+            status = {}
+            w.step("lost", "gone", 10 * at)
+            continue
+        w.step("connected", None, 10 * at)
+        status = cp.merged(status, cp.read_status(report))
+        w.step("status", dict(status), 10 * at)
+        found = re.search("filament (#[0-9A-F]{6})", w.progress())
+        out.append(found[1] if found else "")
+    return out
+
+
+def run_report(now=None, *units, state="RUNNING", **more):
+    report = ams(now, *units, **more)
+    report["print"].update(gcode_state=state, mc_percent=50, stg_cur=0)
+    return report
+
+
+full_ams = (0, four)
+check("no AMS: no colour", filament_ticks({"print": {"gcode_state": "RUNNING", "mc_percent": 50}}) == [""])
+check("no slot in use yet: no colour", filament_ticks(run_report("255", full_ams)) == [""])
+got = filament_ticks(run_report("1", full_ams), run_report("255"), run_report("3"), run_report("3", (0, [spool(3, "", "")])))
+check("another filament: the last colour until the new one is in use; then unknown if the printer says so", got == ["#9D2235", "#9D2235", "#00AE42", ""], got)
+got = filament_ticks(run_report("1", full_ams), run_report("6"), run_report("6", (1, [spool(2, "112233FF")])))
+check("a slot we know nothing about: not the old colour", got == ["#9D2235", "", "#112233"], got)
+got = filament_ticks(run_report("1", full_ams), None, run_report("1"), run_report("255"), run_report("2"), run_report(None, full_ams))
+check("after a lost connection the colours can come later: the same slot keeps its colour", got == ["#9D2235", "#9D2235", "#9D2235", "", "#FFFFFF"], got)
+got = filament_ticks(run_report("1", full_ams), run_report("1", state="FINISH"), run_report("255"), run_report("2"))
+check("the next print doesn't start in the colour of the last one", got == ["#9D2235", "", "", "#FFFFFF"], got)
+got = filament_ticks(run_report("1", full_ams), run_report("255", state="PAUSE"), run_report("255"))
+check("a pause keeps the colour", got[0] == got[2] == "#9D2235", got)
+w = cp.Watcher()
+w.step("connected", None, 0)
+told = [(at, text) for at in range(0, 21) for kind, text in w.step("status", cp.merged(cp.read_status(run_report("1" if at < 7 else "3", full_ams)), {"hot": True}), at) if kind == "tick"]
+check("the critter is told when the colour changes, not more often", told == [(5, "50%, printing, filament #9D2235, bed hot"), (10, "50%, printing, filament #00AE42, bed hot")], told)
 
 line = cp.describe({"state": "RUNNING", "percent": 35, "layer": 0, "layers": 3, "minutes": 10, "error": 0, "step": 1})
 check("a line ends with what the printer is doing", line == "RUNNING  35%  layer 0 of 3  10 min left  (bed levelling)", line)
@@ -293,6 +387,14 @@ got = [events_until(following, "status")[-1] for _ in range(3)]
 check("later reports only say what changed: the rest is kept", got[-1][1] == {**cp.read_status(full), "percent": 46, "state": "PAUSE"}, got)
 following.close()
 fake.heard()
+
+parts = [publish(run_report("1", full_ams)), publish(ams("255")), publish(ams(None, (0, [spool(3, "112233FF")]))), publish(ams("3"))]
+fake = FakePrinter(full=parts, reports=())
+following = cp.follow(DETAILS)
+got = [events_until(following, "status")[-1][1] for _ in range(4)]
+check("the same for the filament, over the connection", [s["slot"] for s in got] == [1, 255, 255, 3] and got[-1]["filaments"] == {0: "#000000", 1: "#9D2235", 2: "#FFFFFF", 3: "#112233"}, got)
+following.close()
+check("and nothing more is asked for it", [s for s in split(fake.heard()) if s[0] & 0xF0 == cp.PUBLISH] == [ask])
 
 fake = FakePrinter(reports=[publish({"print": {"mc_percent": 5}})], full=())
 following = cp.follow(DETAILS)
@@ -381,6 +483,56 @@ for wrong in (cp.NeedsSetup("wrong code"), cp.CertificateChanged("another certif
         stopped = True
     check(f"{wrong}: stops at once, no second try", stopped and len(tries) == 1)
 cp.Printer = real_printer
+
+# ---- no answer at all: one quick second attempt ----
+cp.QUICK_SECONDS, cp.RETRY_FIRST, cp.RETRY_MAX = 0.2, 0.8, 1.6
+silent_first(1)
+fake = FakePrinter(reports=(), full=[publish(full)])
+following = cp.follow(DETAILS)
+got = events_until(following, "status")
+check("the second attempt works: connected soon, and no word about a lost connection", [e[0] for e in got] == ["connected", "status"]
+      and len(connects) == 2 and .15 < connects[1] - connects[0] < .7, (got, connects))
+following.close()
+fake.heard()
+
+silent_first(99)
+following, found, end = cp.follow(DETAILS), [], 3.4 + time.monotonic()
+while time.monotonic() < end:
+    kind, value = next(following)
+    if kind == "lost":
+        found.append((len(connects), value))
+gaps = [b - a for a, b in zip(connects, connects[1:])]
+check("both attempts fail: said once, after the second", len(found) == 1 and found[0][0] == 2 and "Bambu Studio" in found[0][1], found)
+check("only one is quick, then the usual waits", len(gaps) >= 3 and gaps[0] < .7 and .75 < gaps[1] < 1.4 and gaps[2] > 1.5, gaps)
+following.close()
+
+first = FakePrinter(reports=(), full=[publish(full)], hang_up="full")
+silent_first(0)
+following = cp.follow(DETAILS)
+events_until(following, "lost")
+silent_first(1)
+second = FakePrinter(reports=[publish(full)])
+got = events_until(following, "status")
+check("the next outage has its own quick attempt", [e[0] for e in got] == ["connected", "status"] and connects[1] - connects[0] < .7, (got, connects))
+following.close()
+first.heard(), second.heard()
+
+silent_first(99, ConnectionRefusedError)
+following, end = cp.follow(DETAILS), time.monotonic() + .6
+got = [next(following) for _ in range(3)]
+while time.monotonic() < end:
+    next(following)
+check("refused: said at once, no quick attempt", got[0][0] == "lost" and len(connects) == 1, (got, connects))
+following.close()
+
+cp.QUICK_SECONDS = 5
+silent_first(99)
+following = cp.follow(DETAILS)
+got, start = [next(following)[0] for _ in range(5)], time.monotonic()
+following.close()
+check("it can be stopped while it waits for the second attempt", got == ["idle"] * 5 and len(connects) == 1 and time.monotonic() - start < .5, (got, connects))
+cp.socket.create_connection = real_connect
+cp.QUICK_SECONDS, cp.RETRY_FIRST, cp.RETRY_MAX = 0.2, 0.1, 0.4
 try:
     next(cp.follow({**DETAILS, "certificate": ""}))
     stopped = False
@@ -401,6 +553,9 @@ def replay(*events, watcher=None):
     return w, [t for t in told if t[0] != "tick"]
 
 
+w = cp.Watcher()
+told = [w.step(kind, "x", at) for at, kind in enumerate(("lost", "idle", "lost", "connected", "idle", "connected", "lost"))]
+check("the connection: told when it changes, quietly", told == [[("tick", cp.OFFLINE)], [], [], [("tick", cp.ONLINE)], [], [], [("tick", cp.OFFLINE)]], told)
 beds = [cp.read_status({"print": {"bed_temper": t}}) for t in (54.97, 40, 39.96, 35, 34.9)]
 check("the bed: how warm, and whether that is hot or cool", [(b["bed"], b["hot"], b["cool"]) for b in beds]
       == [(55, True, False), (40, True, False), (40, False, False), (35, False, False), (34.9, False, True)], beds)
@@ -504,7 +659,9 @@ for more in ({"layer": 0, "layers": 5, "step": 54}, {"layer": 2, "layers": 5, "s
     texts.append(w.progress())
 check("the critter is told the layers and what the printer does", texts == ["7% layer 0 of 5, heating", "7% layer 2 of 5, printing", "7% layer 2 of 5", "7%", "7%"], texts)
 import critter_signals                                                  # noqa: E402
-check("and understands all of that", all(critter_signals.Job.TEXT.fullmatch(t) for t in texts))
+w.step("status", cp.read_status(run_report("1", full_ams)), 0)
+texts.append(w.progress())
+check("and understands all of that", texts[-1].endswith("filament #9D2235") and all(critter_signals.Job.TEXT.fullmatch(t) for t in texts), texts)
 
 w, told = replay((0, "RUNNING"), (10, "PAUSE", {"step": 0, "layer": 12, "layers": 200}),
                  (11, "PAUSE", {"step": 6, "error": 0x03008001, "layer": 12, "layers": 200}), (12, "idle"))
@@ -601,8 +758,9 @@ class Desk:
 
 
 import contextlib                                                       # noqa: E402
-usual = {name: getattr(cp, name) for name in ("PULSE", "PING_SECONDS", "SILENCE_SECONDS", "RETRY_FIRST", "RETRY_MAX", "CONNECT_SECONDS")}
+usual = {name: getattr(cp, name) for name in ("QUICK_SECONDS", "PULSE", "PING_SECONDS", "SILENCE_SECONDS", "RETRY_FIRST", "RETRY_MAX", "CONNECT_SECONDS")}
 cp.PULSE, cp.PING_SECONDS, cp.SILENCE_SECONDS, cp.RETRY_FIRST, cp.RETRY_MAX, cp.CONNECT_SECONDS = 0.005, 30, 90, 60, 600, 60       # as in real use
+cp.QUICK_SECONDS = 5
 
 
 def printing(percent, layer, state="RUNNING", bed=55, **more):
@@ -650,6 +808,14 @@ for name, status, want in (("paused", printing(50, 50, "PAUSE", stg_cur=6), ("he
 desk = Desk(printing(80, 80))
 told = desk.sleep(HOURS, printing(10, 10))
 check("finished, and the next print started while asleep: shows the new one", told == [] and desk.signals.job.grown < .15, (told, desk.signals.job.grown))
+desk.close()
+
+desk = Desk({**printing(20, 20), **run_report("1", full_ams)["print"], "gcode_state": "RUNNING", "mc_percent": 20})
+before = desk.signals.job.colour
+desk.sleep(HOURS, {**printing(60, 60), "ams": {"tray_now": "255"}})
+check("asleep during a print: the figure keeps its colour", before == desk.signals.job.colour == "#9D2235", (before, desk.signals.job.colour))
+desk.sleep(HOURS, {**printing(70, 70), **ams("3", full_ams)["print"]})
+check("    and takes the new one if the filament has changed", desk.signals.job.colour == "#00AE42", desk.signals.job.colour)
 desk.close()
 
 desk = Desk(printing(99, 99))
@@ -714,12 +880,12 @@ def run_main(args, ending):
 
 code, out, err, told = run_main([], KeyboardInterrupt())
 check("run normally: shows the lines and signals the critter", code == 0 and "RUNNING  5%" in out and "Stopped." in out
-      and told == [("busy", "printing", "printer"), ("end", "", "printer")], (code, out, err, told))
+      and told == [("tick", cp.ONLINE, "printer"), ("busy", "printing", "printer"), ("end", "", "printer")], (code, out, err, told))
 code, out, err, quiet_told = run_main(["--quiet"], KeyboardInterrupt())
 check("--quiet: the same signals, no lines", code == 0 and out == err == "" and quiet_told == told, (code, out, err, quiet_told))
 code, out, err, told = run_main(["--quiet"], cp.NeedsSetup("wrong code"))
 check("it has to give up: the critter says so, also with --quiet", code == 1 and "wrong code" in err
-      and [t[0] for t in told] == ["busy", "end", "help"], (code, err, told))
+      and [t[0] for t in told] == ["tick", "busy", "end", "help"], (code, err, told))
 frozen, seen_in_time = threading.Event(), []
 
 
@@ -747,7 +913,7 @@ window = FrozenWindow()
 with contextlib.redirect_stdout(window):
     cp.main([])
 cp.follow = real_follow
-check("a window that stands still doesn't hold up the signals", seen_in_time == [(True, ["busy", "done"])], seen_in_time)
+check("a window that stands still doesn't hold up the signals", seen_in_time == [(True, ["tick", "busy", "done"])], seen_in_time)
 check("and its lines appear afterwards, in order", "RUNNING  0%" in window.getvalue() and window.getvalue().endswith("Stopped.\n"), window.getvalue())
 held = critter_setup.plat.single_instance(cp.LOCK_PATH, 0)
 code, out, err, told = run_main([], KeyboardInterrupt())
@@ -777,11 +943,11 @@ out = io.StringIO()
 with contextlib.redirect_stdout(out):
     code = cp.main(["--child"])
 check("the critter lets go: signs off, clears its dot, ends well, prints nothing", code == 0 and closed == [True] and out.getvalue() == ""
-      and [e[0] for e in sent_events] == ["busy", "end"], (code, closed, out.getvalue(), sent_events))
+      and [e[0] for e in sent_events] == ["tick", "busy", "end"], (code, closed, out.getvalue(), sent_events))
 let_go.clear()
 code, out, err, told = run_main(["--child"], cp.NeedsSetup("wrong code"))
 check("under the critter, needing setup is an exit code, not a second alert", code == critter_sources.EXIT_SETUP
-      and [t[0] for t in told] == ["busy", "end"], (code, told))
+      and [t[0] for t in told] == ["tick", "busy", "end"], (code, told))
 real_instance = critter_setup.plat.single_instance
 critter_setup.plat.single_instance = lambda path, seconds: None
 code, out, err, told = run_main(["--child"], KeyboardInterrupt())

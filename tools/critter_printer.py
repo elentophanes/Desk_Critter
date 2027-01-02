@@ -17,7 +17,8 @@ Watches a Bambu Lab printer on your own network and tells the critter. Standard 
     paused or failed    alert, with the reason if the printer gives one; no alert if you cancel the print yourself
 
 Set the printer up first: py tools\\critter_setup.py printer. If the connection is lost, it tries again after 1 minute,
-then 2, 4 and so on, up to every 10 minutes. The critter isn't told about that; the dot goes away after 10 minutes.
+then 2, 4 and so on, up to every 10 minutes. If the printer doesn't answer at all, there is one extra attempt after 5 seconds.
+That is no alert: the critter only shows "not connected" in its Sources menu, and the dot goes away after 10 minutes.
 
 It is read-only: it can't start, pause, stop or change anything on the printer. All it ever sends is the login, the
 request to receive status reports, one fixed "send your full status" message (FULL_STATUS) per connection and at most
@@ -53,6 +54,7 @@ PING_SECONDS = 30                      # sign of life; the printer drops us afte
 SILENCE_SECONDS = 90                   # nothing heard for this long: the connection is dead
 FULL_EVERY = 300                       # asking for the full status more often can slow some printers down
 RETRY_FIRST, RETRY_MAX = 60, 600       # printers can block everyone after too many connections: go easy
+QUICK_SECONDS = 5                      # no answer at all: one extra attempt this soon, because the next one often works
 PULSE = 0.25                           # follow() gives control back at least this often (Windows only notices Ctrl+C then)
 GOODBYE_QUIET, GOODBYE_MAX = 0.3, 2.0  # when signing off: wait until it has been quiet this long, but no longer than the second
 
@@ -62,6 +64,10 @@ FULL_STATUS = b'{"pushing": {"sequence_id": "0", "command": "pushall"}}'     # t
 
 class PrinterError(Exception):
     """Something the user can act on. The message never contains the access code."""
+
+
+class NoAnswer(PrinterError):
+    """Nothing came back at all. The printer may be off, but a busy one is silent too."""
 
 
 class NeedsSetup(PrinterError):
@@ -160,8 +166,8 @@ class Printer:
             raise PrinterError(f"{ip} refuses the connection. Is it the printer? If so, too many programs may be "
                                "connected to it: close some, or restart the printer.") from None
         except OSError:
-            raise PrinterError(f"no answer from {ip}. Is the printer on, and is the address still the same?"
-                               + network_hint(ip)) from None
+            raise NoAnswer(f"no answer from {ip}. Is the printer on, and is the address still the same? If so, too many "
+                           "programs may be connected to it: close extra Bambu Studio windows." + network_hint(ip)) from None
         try:
             self.sock = secure(self.sock)
             self.certificate = check_certificate(self.sock.getpeercert(True), self.serial, details.get("certificate"))
@@ -302,8 +308,13 @@ class Printer:
 
 
 def check(details):
-    """Connect, log in, wait for one report, sign off. Returns what to remember; raises PrinterError."""
-    printer = Printer(details)
+    """Connect (with a second attempt if there is no answer), log in, wait for one report, sign off. Returns what to remember;
+    raises PrinterError."""
+    try:
+        printer = Printer(details)
+    except NoAnswer:
+        time.sleep(QUICK_SECONDS)
+        printer = Printer(details)
     try:
         if printer.report() is None:
             raise PrinterError("the login works, but the printer sent no status. Try again in a minute.")
@@ -318,15 +329,70 @@ FIELDS = {"layer": "layer_num", "layers": "total_layer_num", "percent": "mc_perc
 
 
 BED_HOT, COOLED = "bed hot", "bed cooled down"      # (the same in critter_signals)
+ONLINE, OFFLINE = "connected", "not connected"      # (these too)
 HOT = 40                           # from this temperature the critter shows a hot bed; below it, it is safe to touch
 COOL = 35                          # below this, a finished print usually comes off easily
 REMOVE = f"Ready to remove: the bed is below {COOL} °C"
+NO_SLOT, OUTSIDE = 255, 254        # tray_now when no filament is in use, and when it comes from the spool holder outside the AMS
+
+
+def filament_colour(tray):
+    """'#9D2235' from tray_color '9D2235FF' (the last two are the opacity). '' if the printer doesn't know it: an empty slot, or a
+    spool nobody has described. None if this report says nothing about it."""
+    colour, kind = tray.get("tray_color"), tray.get("tray_type")
+    if kind == "":
+        return ""
+    if colour is None:
+        return None
+    known = isinstance(colour, str) and re.fullmatch("[0-9A-Fa-f]{8}", colour) and colour[6:] != "00"
+    return "#" + colour[:6].upper() if known else ""
+
+
+def whole_number(value):
+    """The printer sends numbers as numbers or as text. None if it isn't one."""
+    return int(value) if type(value) in (int, str) and re.fullmatch(r"-?[0-9]{1,12}", str(value)) else None
+
+
+def merged(status, new):
+    """The status with what a new report adds to it. The spools are merged one by one: a report can hold only one of them."""
+    both = {**status, **new}
+    if "filaments" in new:
+        both["filaments"] = {**status.get("filaments", {}), **new["filaments"]}
+    return both
+
+
+def read_filaments(data):
+    """{slot: colour} for what this report says about the spools, with the slots numbered as in tray_now: 0 to 3 for the first AMS, 4 to 7
+    for the second and so on, from 128 for an AMS with a single slot. Only the slot's number, type and colour are looked at, never the
+    spool's own IDs."""
+    found = {}
+
+    def add(slot, tray):
+        colour = filament_colour(tray)
+        if colour is not None:
+            found[slot] = colour
+
+    def parts(box, name):
+        items = box.get(name) if isinstance(box, dict) else None
+        return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
+
+    for unit in parts(data.get("ams"), "ams"):
+        number = whole_number(unit.get("id"))
+        for tray in parts(unit, "tray"):
+            place = whole_number(tray.get("id"))
+            if number in range(4) and place in range(4):
+                add(number * 4 + place, tray)
+            elif number in range(128, 136) and place == 0:
+                add(number, tray)
+    if isinstance(data.get("vt_tray"), dict):
+        add(OUTSIDE, data["vt_tray"])
+    return found
 
 
 def read_status(report):
     """What we use from a report: state (IDLE, PREPARE, RUNNING, PAUSE, FINISH, FAILED, perhaps others) and FIELDS as whole
-    numbers, the bed temperature and whether that is hot or cool. A report can hold only what changed, so anything can be missing. Everything else, such as the name of the
-    print, is ignored."""
+    numbers, the bed temperature and whether that is hot or cool, the slot in use and the filaments' colours. A report can hold only what
+    changed, so anything can be missing. Everything else, such as the name of the print, is ignored."""
     data = report.get("print")
     if not isinstance(data, dict):
         return {}
@@ -335,13 +401,19 @@ def read_status(report):
     if isinstance(state, str) and re.fullmatch(r"[A-Za-z_]{1,30}", state):
         status["state"] = state.upper()
     for ours, theirs in FIELDS.items():
-        value = data.get(theirs)
-        if type(value) in (int, str) and re.fullmatch(r"-?[0-9]{1,12}", str(value)):
-            status[ours] = int(value)
+        value = whole_number(data.get(theirs))
+        if value is not None:
+            status[ours] = value
     bed = data.get("bed_temper")                 # in degrees Celsius
     if type(bed) in (int, float) and -100 < bed < 1000:      # (also keeps out NaN and infinity)
         status["hot"], status["cool"] = bed >= HOT, bed < COOL
         status["bed"] = round(bed, 1)
+    slot = whole_number(data["ams"].get("tray_now")) if isinstance(data.get("ams"), dict) else None
+    if slot is not None:
+        status["slot"] = slot
+    filaments = read_filaments(data)
+    if filaments:
+        status["filaments"] = filaments
     return status
 
 
@@ -404,17 +476,18 @@ def follow(details):
     """Stay connected, and yield (kind, value) for ever. Close the generator (or press Ctrl+C) to sign off.
         "connected", None
         "status", dict      something changed; the complete status, see read_status()
-        "lost", message     no connection; said once, then it keeps trying
+        "lost", message     no connection; said once, then it keeps trying. If the printer doesn't answer at all, only
+                            after a quick second attempt (one per outage)
         "idle", None        nothing new, at least every PULSE seconds
     Raises NeedsSetup if trying again won't help."""
     if not details.get("certificate"):
         raise NeedsSetup("the printer isn't set up completely")
-    wait, said, asked = RETRY_FIRST, None, None
+    wait, said, asked, quick = RETRY_FIRST, None, None, True       # quick: the quick second attempt is still to be had
     while True:
-        printer, message, start = None, "", time.monotonic()
+        printer, message, silent, start = None, "", False, time.monotonic()
         try:
             printer = Printer(details)
-            said, status, need_full = None, {}, True
+            said, status, need_full, quick = None, {}, True, True
             yield "connected", None
             while True:
                 if need_full and (asked is None or time.monotonic() - asked >= FULL_EVERY):
@@ -422,7 +495,7 @@ def follow(details):
                     asked, need_full = time.monotonic(), False
                 report = printer.report(PULSE)
                 printer.keep_alive()
-                new = {**status, **read_status(report)} if report else status
+                new = merged(status, read_status(report)) if report else status
                 if new != status and "state" in new:
                     yield "status", dict(new)
                 else:
@@ -431,20 +504,23 @@ def follow(details):
         except NeedsSetup:
             raise
         except PrinterError as e:
-            message = str(e)
+            message, silent = str(e), isinstance(e, NoAnswer)
         finally:
             if printer:
                 printer.close()
-        if message != said:
-            said = message
-            yield "lost", message
-        if printer and time.monotonic() - start > RETRY_MAX:       # it worked for a good while: start over
-            wait = RETRY_FIRST
-        end = time.monotonic() + wait
+        if silent and quick:
+            quick, pause = False, QUICK_SECONDS
+        else:
+            if message != said:
+                said = message
+                yield "lost", message
+            if printer and time.monotonic() - start > RETRY_MAX:       # it worked for a good while: start over
+                wait = RETRY_FIRST
+            pause, wait = wait, min(wait * 2, RETRY_MAX)
+        end = time.monotonic() + pause
         while time.monotonic() < end:
             time.sleep(PULSE)
             yield "idle", None
-        wait = min(wait * 2, RETRY_MAX)
 
 
 # ---------------- telling the critter ----------------
@@ -477,31 +553,38 @@ class Watcher:
     def __init__(self):
         self.status = {}
         self.phase = ""                # what the critter knows: "" (nothing going on), "working" or "problem"
-        self.connected = False
+        self.connected = None          # not known yet; then True or False
         self.since = None              # when the pause or failure began that we haven't told yet
         self.cancelled = False
         self.ticked, self.told = 0, ""  # the last sign of life: when, and the progress we gave
         self.hot_told = None           # when we last told that the bed is hot; None: the critter shows a cold one
         self.on_bed = False            # a finished print is waiting for the bed to cool down
-
-    def with_bed(self, text):
-        """Adds the bed temperature for whoever reads the log; the critter ignores it. Not part of progress(): it changes all the
-        time, and that isn't news."""
-        return f"{text}, {self.status['bed']:.1f} °C" if text and "bed" in self.status else text
+        self.slot, self.colour = None, ""      # the filament of this print: the last slot in use, and its colour ("" if unknown)
 
     def step(self, kind, value, now):
+        news = []
         if kind in ("connected", "lost"):
-            self.connected = kind == "connected"
-        elif kind == "status":
+            before, self.connected = self.connected, kind == "connected"
+            if self.connected != before:           # for the Sources menu; no alert, as the printer may simply be off
+                news = [("tick", ONLINE if self.connected else OFFLINE)]
+        return news + self.print_news(kind, value, now)
+
+    def print_news(self, kind, value, now):
+        """What there is to tell about the print and the bed."""
+        if kind == "status":
             before, self.status = self.status.get("state"), value
             if value.get("error") == CANCELLED:
                 self.cancelled = True
+            self.note_filament()
             state = value["state"]
             if state in WORKING_STATES:
                 self.since, self.on_bed = None, False
                 if self.phase != "working":
                     paused = self.phase == "problem"
                     self.phase, self.ticked, self.told, self.cancelled = "working", now, "", False
+                    if not paused:
+                        self.slot, self.colour = None, ""
+                        self.note_filament()
                     return [("busy", "resumed" if paused else "printing")]
             elif state in ("PAUSE", "FAILED"):
                 if state != before and (state == "PAUSE" or self.phase):
@@ -542,8 +625,22 @@ class Watcher:
                 return [("tick", self.with_bed(text) if hot else text)]
         return []
 
+    def note_filament(self):
+        """Remember the colour in use. While the printer changes filament no slot is in use: then the last one still counts."""
+        slot = self.status.get("slot", NO_SLOT)
+        if slot == NO_SLOT:
+            return
+        known = self.status.get("filaments", {})
+        if slot in known or slot != self.slot:         # (after a lost connection the colours can come later than the slot)
+            self.slot, self.colour = slot, known.get(slot, "")
+
+    def with_bed(self, text):
+        """Adds the bed temperature for whoever reads the log; the critter ignores it. Not part of progress(): it changes all the
+        time, and that isn't news."""
+        return f"{text}, {self.status['bed']:.1f} °C" if text and "bed" in self.status else text
+
     def progress(self):
-        """'35% layer 2 of 5, printing, bed hot', or '' if unknown (critter_signals.Job reads this). While preparing, a P1S still
+        """'35% layer 2 of 5, printing, filament #9D2235, bed hot', or '' if unknown (critter_signals.Job reads this). While preparing, a P1S still
         gives the numbers of the previous print."""
         s = self.status
         if s["state"] != "RUNNING" or not 0 <= s.get("percent", -1) <= 100:
@@ -552,7 +649,7 @@ class Watcher:
         if 0 <= s.get("layer", 0) <= s.get("layers", 0) <= 999999 and s.get("layers"):
             text += f" layer {s.get('layer', 0)} of {s['layers']}"
         text += ", heating" if s.get("step") in HEATING_STEPS else ", printing" if s.get("step") == 0 else ""
-        return text + (", " + BED_HOT if s.get("hot") else "")
+        return text + (f", filament {self.colour}" if self.colour else "") + (", " + BED_HOT if s.get("hot") else "")
 
     def stop(self):
         """We stop watching. An alert stays: it still needs you. A hot bed doesn't: nobody would tell when it has cooled down."""
@@ -583,7 +680,7 @@ def main(args):
         with contextlib.closing(follow(details)) as following:       # closing it signs off
             for kind, value in following:
                 tell(watcher.step(kind, value, time.monotonic()))
-                text = {"connected": "connected", "lost": f"no connection: {value}. Trying again by itself.",
+                text = {"connected": "connected", "lost": f"no connection: {value}{'' if str(value).endswith(('.', '?')) else '.'} Trying again by itself.",
                         "status": describe(value) if kind == "status" else ""}.get(kind)
                 if text and text != shown:
                     screen.say(time.strftime("%H:%M:%S"), text)

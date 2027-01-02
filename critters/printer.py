@@ -5,7 +5,8 @@
 # Required Notice: Copyright (c) 2026 Elentophanes (https://github.com/elentophanes/Desk_Critter)
 """3D printer: a closed printer with a face on top. Behind its window a little figure grows with your print (f.job,
 from tools/critter_printer.py); when nothing is being printed it just stands there empty and waves like the others.
-It prints in two ways (f.bed_moves): the bed goes down, as in most closed printers (CoreXY), or the head goes up."""
+It prints in two ways (f.bed_moves): the bed goes down, as in most closed printers (CoreXY), or the head goes up.
+The figure has the colour of your filament (f.job.colour), if the printer knows it."""
 
 __author__ = "Elentophanes"
 __project_id__ = "6075ff8b1744"
@@ -30,6 +31,9 @@ OVERLAP = 2                        # more than a pixel at the smallest size: oth
 TOP = BED - HEIGHT                 # where it prints if the bed moves: just under the head
 GLIDE = 36                         # how fast the bed moves, per second: from bottom to top in 1.5 s
 LINES = 14                         # the figure is drawn as this many printed lines, however many layers your print has
+EDGE, LIGHT_FACE = "#CBD5E1", "#F4F6FA"      # for filament that would be hard to see
+EDGE_WIDTH = 2
+CLEAR = 3                          # the least contrast between two colours that is easy to see (from the WCAG guidelines)
 
 
 last_bed = {"t": 0.0, "y": BED}      # where the bed was in the previous frame
@@ -47,22 +51,44 @@ def printed_lines(grown):
     return math.ceil(grown * LINES - 1e-9)
 
 
-def figure(p, c, grown, bed, highest):
-    """The figure, as far as it is printed, on a bed at this y; nothing above highest, where the nozzle is."""
+def contrast(a, b):
+    """1 (the same) to 21 (black and white)."""
+    low, high = sorted((luminance(a), luminance(b)))
+    return (high + .05) / (low + .05)
+
+
+def luminance(colour):
+    """How light a colour looks, 0 to 1 (WCAG)."""
+    parts = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    red, green, blue = [v / 12.92 if v <= .04045 else ((.055 + v) / 1.055) ** 2.4 for v in parts]
+    return .2126 * red + green * .7152 + blue * .0722
+
+
+def figure(p, c, colour, behind, grown, bed, highest):
+    """The figure, as far as it is printed, on a bed at this y; nothing above highest, where the nozzle is. behind: the window's colour."""
+    dark = contrast(colour, c["dark"]) < CLEAR
+    if contrast(colour, behind) < CLEAR:
+        for corners in stripes(grown, bed, highest, EDGE_WIDTH):
+            p.poly(corners, EDGE)
+    other = mix(colour, "#FFFFFF", .20) if dark else mix(colour, "#000000", .10)      # every second line, so that you see them
+    for i, corners in enumerate(stripes(grown, bed, highest)):
+        p.poly(corners, other if i % 2 else colour)
+    if grown >= 1:                                         # finished: it gets a face
+        face = LIGHT_FACE if dark else c["dark"]
+        for side in (-1, 1):
+            p.oval(340 + side * HEIGHT * .15, bed - HEIGHT * .60, 4, 5.4, face)
+        p.curve((335, bed - 22), (340, bed - 17), (345, bed - 22), face, 1.8)
+
+
+def stripes(grown, bed, highest, more=0):
+    """The corners of every printed line, from the bottom up; with more, that much larger at the sides and the top."""
     line = HEIGHT / LINES
-    done = printed_lines(grown)
-    for i in range(done):
-        half = HEIGHT * .40 * math.sqrt(max(0, 1 - ((i + .5) / LINES * 1.75 - .80) ** 2))
-        top, bottom = bed - (i + 1) * line, bed - i * line + (OVERLAP if i else 0)
-        top = max(top, highest)
+    for i in range(printed_lines(grown)):
+        half = HEIGHT * .40 * math.sqrt(max(0, 1 - ((i + .5) / LINES * 1.75 - .80) ** 2)) + more
+        top, bottom = max(bed - (i + 1) * line, highest) - more, bed - i * line + (OVERLAP if i else 0)
         if bottom <= top:
             break
-        p.poly([(340 - half, top), (half + 340, top), (half + 340, bottom), (340 - half, bottom)],
-               mix(c["print"], "#000000", .10 * (i % 2)))
-    if grown >= 1:                                         # finished: it gets a face
-        for side in (-1, 1):
-            p.oval(340 + side * HEIGHT * .15, bed - HEIGHT * .60, 4, 5.4, c["dark"])
-        p.curve((335, bed - 22), (340, bed - 17), (345, bed - 22), c["dark"], 1.8)
+        yield [(340 - half, top), (half + 340, top), (half + 340, bottom), (340 - half, bottom)]
 
 
 def draw(p, f, c):
@@ -97,7 +123,9 @@ def draw(p, f, c):
     else:
         plate = c["hot"] if getattr(f, "bed_hot", False) else c["bed"]
     p.rrect(308, bed, 372, bed + 4, 2, plate)
-    figure(p, c, grown, bed, TOP if bed_moves else 0)
+    colour = "" if f.alert else getattr(job, "colour", "")     # an alert has its own colours
+    behind = mix(c["window"], DONE_DIM, .525) if ready else c["window"]      # (halfway the pulse: the edge mustn't come and go with it)
+    figure(p, c, colour or c["print"], behind, grown, bed, TOP if bed_moves else 0)
 
     # Print head: just above the figure (so always at the top if the bed moves), going to and fro while it prints; parked when
     # there is nothing to do
