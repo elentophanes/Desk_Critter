@@ -12,6 +12,18 @@ your own scripts. Pick your critter: **Spider**, **Robot**, **Cat**, **Owl**, **
 
 Python standard library only: nothing to install except Python itself.
 
+**Latest changes**
+
+- **Choose the critter's size**: 100, 150, 200 or 300 % (v3.6)
+- **Your print in its real colour**: the figure in the 3D printer critter takes the colour of the filament in use (v3.6)
+- **See whether the printer is connected** in the **Sources** menu, with a quick second attempt if it doesn't answer (v3.6)
+- **Watch a Bambu Lab 3D printer**: progress, finished, ready to remove, and an alert when it pauses or fails (v3.5)
+- **A sixth critter, the 3D printer**: a little figure grows with your print (v3.5)
+- **Choose what the critter listens to** in the **Sources** menu (v3.5)
+- **Who wants you?** Hover to see who has finished or needs you; **What did I miss?** shows the last ten messages (v3.4)
+
+All versions: [Versions](#versions). Every detail: [CHANGELOG.md](CHANGELOG.md).
+
 **The only official source is <https://github.com/elentophanes/Desk_Critter>.** Copies anywhere else may
 have been changed. From v3.2 every release is signed; see [Verify your copy](#verify-your-copy).
 How releases are made, and how to rebuild one yourself: [RELEASING.md](RELEASING.md).
